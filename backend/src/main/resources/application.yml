@@ -13,11 +13,17 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: update
+      # Flyway owns the schema; Hibernate must never change tables itself
+      ddl-auto: none
     show-sql: false
     properties:
       hibernate:
         format_sql: true
+  flyway:
+    # Databases created before Flyway already hold the V1 tables: mark them as version 1
+    # and run only newer scripts. Empty databases run every script from V1.
+    baseline-on-migrate: true
+    baseline-version: 1
   mail:
     host: ${MAIL_HOST:smtp-relay.brevo.com}
     port: ${MAIL_PORT:587}
