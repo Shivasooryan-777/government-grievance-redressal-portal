@@ -2,7 +2,7 @@ package com.college.grievanceportal.model.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import org.hibernate.annotations.UpdateTimestamp;
 import com.college.grievanceportal.model.enums.Priority;
 import com.college.grievanceportal.model.enums.Status;
@@ -45,11 +45,25 @@ public class Grievance {
     private Department department;
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @UpdateTimestamp
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
+
+    /** Set only while the complaint is resolved. */
+    @Column(name = "resolved_at")
+    private Instant resolvedAt;
+
+    @Column(name = "due_at", nullable = false)
+    private Instant dueAt;
+
+    @Column(name = "reopen_count", nullable = false)
+    private int reopenCount;
+
+    /** Stops two people from overwriting each other's changes. */
+    @Version
+    private Long version;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -67,8 +81,14 @@ public class Grievance {
     public void setCitizen(User citizen) { this.citizen = citizen; }
     public Department getDepartment() { return department; }
     public void setDepartment(Department department) { this.department = department; }
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+    public Instant getResolvedAt() { return resolvedAt; }
+    public void setResolvedAt(Instant resolvedAt) { this.resolvedAt = resolvedAt; }
+    public Instant getDueAt() { return dueAt; }
+    public void setDueAt(Instant dueAt) { this.dueAt = dueAt; }
+    public int getReopenCount() { return reopenCount; }
+    public void setReopenCount(int reopenCount) { this.reopenCount = reopenCount; }
 }

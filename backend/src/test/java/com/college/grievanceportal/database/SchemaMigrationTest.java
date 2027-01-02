@@ -17,8 +17,11 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Proves the migration scripts are safe for both an empty database and one that was created
@@ -87,6 +90,31 @@ class SchemaMigrationTest {
     }
 
     @Test
+    @DisplayName("Complaints filed before V2 keep their times and get due dates, resolution dates and reopen counts")
+    void existingComplaints_areCarriedOver() throws SQLException {
+        ScriptUtils.executeSqlScript(dataSource.getConnection(),
+                new ClassPathResource("db/migration/V1__baseline_schema.sql"));
+        insertUser("citizen@example.com", Role.CITIZEN);
+        insertUser("officer@example.com", Role.GRO);
+        insertOldGrievance(1, "RESOLVED");
+        insertOldGrievance(2, "IN_PROGRESS");
+        jdbc.update("insert into " + SCHEMA + ".resolution_logs (grievance_id, gro_id, remarks, action_taken, logged_at) "
+                + "values (1, 2, 'Pipe repaired', 'RESOLVED', timestamp '2026-12-05 08:30:00')");
+        jdbc.update("insert into " + SCHEMA + ".feedbacks (grievance_id, rating, is_appealed, submitted_at) "
+                + "values (2, 1, true, timestamp '2026-12-06 08:30:00')");
+
+        flywayForTemporarySchema().migrate();
+
+        assertEquals(Instant.parse("2026-12-01T10:00:00Z"), instant("created_at", 1));
+        assertEquals(Instant.parse("2026-12-16T10:00:00Z"), instant("due_at", 1));
+        assertEquals(Instant.parse("2026-12-05T08:30:00Z"), instant("resolved_at", 1));
+        assertNull(instant("resolved_at", 2));
+        assertEquals(0, number("select reopen_count from " + SCHEMA + ".grievances where id = 1"));
+        assertEquals(1, number("select reopen_count from " + SCHEMA + ".grievances where id = 2"));
+        assertEquals(1, number("select count(*) from " + SCHEMA + ".resolution_logs where to_status = 'RESOLVED'"));
+    }
+
+    @Test
     @DisplayName("The database accepts every role, status and priority the code can save")
     void everyEnumValue_isAcceptedByTheDatabase() {
         flywayForTemporarySchema().migrate();
@@ -122,7 +150,23 @@ class SchemaMigrationTest {
                 email, role.name());
     }
 
+    private void insertOldGrievance(long id, String status) {
+        jdbc.update("insert into " + SCHEMA + ".grievances "
+                + "(tracking_id, subject, description, status, priority, citizen_id, created_at) "
+                + "values (?, 'Subject', 'Description', ?, 'MEDIUM', 1, timestamp '2026-12-01 10:00:00')", "GRV-" + id, status);
+    }
+
+    private Instant instant(String column, long id) {
+        OffsetDateTime value = jdbc.queryForObject(
+                "select " + column + " from " + SCHEMA + ".grievances where id = ?", OffsetDateTime.class, id);
+        return value == null ? null : value.toInstant();
+    }
+
     private int count(String table) {
-        return jdbc.queryForObject("select count(*) from " + SCHEMA + "." + table, Integer.class);
+        return number("select count(*) from " + SCHEMA + "." + table);
+    }
+
+    private int number(String sql) {
+        return jdbc.queryForObject(sql, Integer.class);
     }
 }

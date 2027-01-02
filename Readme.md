@@ -46,17 +46,19 @@ Citizens frequently struggle to report and track everyday municipal issues like 
 
 ### Citizen Features
 - **Account Registration & Authentication**: Self-service registration with BCrypt-hashed passwords and stateless JWT bearer authentication.
-- **Interactive Grievance Filing**: Submit complaints with subject, detailed description, department assignment, and citizen-selected priority.
+- **Interactive Grievance Filing**: Submit complaints with subject, detailed description, and department. Accidental double submits are filed only once.
 - **Unique Tracking ID**: Every submission automatically generates a unique docket tracking ID (e.g., `GRV-XXXXXXXX`).
-- **Citizen Dossier Dashboard**: View real-time status (`SUBMITTED`, `IN_PROGRESS`, `RESOLVED`, `REJECTED`), priority tags, and resolution histories across filed grievances.
+- **Citizen Dossier Dashboard**: View real-time status (`PENDING`, `IN_PROGRESS`, `RESOLVED`, `REJECTED`), priority tags, and resolution histories across filed grievances.
 - **Detail Audit Dossier**: Inspect chronological officer resolution logs, recorded actions taken, and official remarks.
 - **5-Star Rating & Feedback**: Rate redressal satisfaction (1–5 stars) with remarks upon grievance resolution.
-- **Statutory Resolution Appeal**: Reopen resolved grievances back to `IN_PROGRESS` with escalated `HIGH` priority if unsatisfied with resolution.
+- **Reopening**: Reopen a resolved grievance with `HIGH` priority, up to 2 times and within 15 days of each resolution.
 - **Public Anonymous Tracking**: Check live docket status publicly via tracking ID without requiring account login or revealing citizen personal data.
 
 ### GRO (Grievance Redressal Officer) Features
 - **Department-Scoped Queue**: Dedicated workbench displaying tickets filtered strictly to the officer's assigned municipal department.
-- **Status Determination & Triaging**: Transition grievance states to `IN_PROGRESS`, `RESOLVED`, or `REJECTED`.
+- **Status Updates**: Move open grievances to `IN_PROGRESS`, `RESOLVED`, or `REJECTED`. Rejecting needs a reason, and officers cannot change closed grievances.
+- **Queue Order**: Grievances past their 15-day target come first, then higher priority, then the longest-waiting.
+- **Transfers & Priority**: Send a grievance to the right department with a reason, or raise its priority. Available through the API; the officer screens do not have buttons for these yet.
 - **Immutable Resolution Audit Logs**: Record required `actionTaken` and `remarks` with timestamps stored in `resolution_logs`.
 - **Automated Citizen Notifications**: Triggers asynchronous email alerts via Brevo SMTP on status updates and resolution appeals.
 
@@ -109,7 +111,7 @@ erDiagram
     User ||--o{ Grievance : "submits (Citizen)"
     User ||--o{ ResolutionLog : "logs (GRO)"
     Grievance ||--o{ ResolutionLog : "contains"
-    Grievance ||--o| Feedback : "receives"
+    Grievance ||--o{ Feedback : "receives (one per resolution)"
 
     User {
         bigint id PK
@@ -135,18 +137,25 @@ erDiagram
         string trackingId UK
         string subject
         text description
-        string status "SUBMITTED, IN_PROGRESS, RESOLVED, REJECTED"
-        string priority "LOW, MEDIUM, HIGH, URGENT"
+        string status "PENDING, IN_PROGRESS, RESOLVED, REJECTED"
+        string priority "LOW, MEDIUM, HIGH"
         bigint citizen_id FK
         bigint department_id FK
         timestamp createdAt
         timestamp updatedAt
+        timestamp resolvedAt
+        timestamp dueAt
+        integer reopenCount
+        bigint version
     }
 
     ResolutionLog {
         bigint id PK
         bigint grievance_id FK
-        bigint gro_id FK
+        bigint gro_id FK "empty when the citizen acted"
+        string event
+        string fromStatus
+        string toStatus
         text remarks
         string actionTaken
         timestamp loggedAt
@@ -154,7 +163,8 @@ erDiagram
 
     Feedback {
         bigint id PK
-        bigint grievance_id FK,UK
+        bigint grievance_id FK
+        integer roundNumber
         integer rating "1..5"
         text comment
         boolean isAppealed
@@ -209,10 +219,15 @@ All API responses are wrapped in a standard JSON envelope:
 | `GET` | `/api/grievances/mine` | `CITIZEN` | Retrieve all grievances filed by the authenticated citizen |
 | `GET` | `/api/grievances/track/{trackingId}` | Public | Look up public grievance status and assigned department without authentication |
 | `POST` | `/api/grievances/{id}/feedback` | `CITIZEN` | Submit 1–5 star rating and feedback for a resolved grievance |
-| `PATCH` | `/api/feedback/{feedbackId}/appeal` | `CITIZEN` | File resolution appeal, reopening grievance to `IN_PROGRESS` with `HIGH` priority |
+| `POST` | `/api/grievances/{id}/reopen` | `CITIZEN` | Rate the resolution (if not rated yet) and reopen the grievance in one step |
+| `PATCH` | `/api/feedback/{feedbackId}/appeal` | `CITIZEN` | Reopen a grievance that has already been rated |
+| `GET` | `/api/departments` | Signed in | List all departments |
 | `GET` | `/api/gro/queue` | `GRO` | Retrieve department-scoped grievance queue for officer |
 | `PATCH` | `/api/gro/grievances/{id}/status` | `GRO` | Update grievance status, log official remarks and action taken, notify citizen |
+| `POST` | `/api/gro/grievances/{id}/transfer` | `GRO` | Transfer an open grievance to another department with a reason |
+| `PATCH` | `/api/gro/grievances/{id}/priority` | `GRO` | Raise the priority of an open grievance |
 | `GET` | `/actuator/health` | Public | Service liveness health check probe |
+| `GET` | `/actuator/info` | Public | Commit of the running version, used by the deploy check |
 | `GET` | `/swagger-ui/index.html` | Public | Interactive OpenAPI 3.0 / Swagger UI documentation |
 
 > For complete request and response schema models, visit the live [Swagger UI](https://government-grievance-redressal-portal.onrender.com/swagger-ui/index.html).
@@ -331,19 +346,20 @@ The frontend starts at `http://localhost:5173`.
 
 ## Testing
 
-The backend has 40 tests in `backend/src/test/java/com/college/grievanceportal/`:
+The backend has 71 tests in `backend/src/test/java/com/college/grievanceportal/`:
 
-- **Unit tests (28)** in `service/`. Repositories and mail are mocked, so they need no database.
+- **Unit tests (48)** in `service/`. Repositories and mail are mocked, so they need no database.
   - `AuthServiceTest` (7 tests: registration, credential validation, JWT claims)
+  - `GrievanceRulesTest` (20 tests: allowed status changes, reopen limits, overdue grievances, queue order)
   - `GrievanceServiceTest` (15 tests: submission, citizen queries, GRO authorization, tracking, appeals)
   - `NotificationServiceTest` (6 tests: status alerts, appeal confirmations, SMTP failure isolation)
-- **Database tests (12)** in `database/`. They start the whole application and run in GitHub Actions against a temporary PostgreSQL. They are skipped on a local machine unless `TEST_DB_URL` points at a local database with `test` in its name.
-  - `GrievanceApiTest` (9 tests: full complaint lifecycle, sign-in, roles, ownership, public tracking privacy, validation)
-  - `SchemaMigrationTest` (3 tests: empty database, existing database, allowed values)
+- **Database tests (23)** in `database/`. They start the whole application and run in GitHub Actions against a temporary PostgreSQL. They are skipped on a local machine unless `TEST_DB_URL` points at a local database with `test` in its name.
+  - `GrievanceApiTest` (19 tests: full complaint lifecycle, sign-in, roles, ownership, transfers, reopening, simultaneous requests, public tracking privacy, validation)
+  - `SchemaMigrationTest` (4 tests: empty database, existing database, existing complaints, allowed values)
 
 ### Changing the database
 
-Flyway runs the scripts in `backend/src/main/resources/db/migration` when the backend starts. To change a table, add a new script such as `V2__add_reopen_count.sql`. Never edit a script that has already been deployed.
+Flyway runs the scripts in `backend/src/main/resources/db/migration` when the backend starts. To change a table, add a new script such as `V3__add_attachments.sql`. Never edit a script that has already been deployed.
 
 To run the tests locally and generate JaCoCo coverage reports:
 ```bash
@@ -362,7 +378,7 @@ Automated integration and deployment is managed through GitHub Actions ([`.githu
   1. **Backend Test Gate (`backend-test`)**:
      - Runs on `ubuntu-latest` with Java 17 Temurin and Maven caching.
      - `Compile gate`: Runs `mvn -B -ntp -DskipTests compile` to verify compilation.
-     - `Unit and database tests`: Runs `mvn -B -ntp test` across all 40 tests, using a temporary PostgreSQL 17.
+     - `Unit and database tests`: Runs `mvn -B -ntp test` across all 71 tests, using a temporary PostgreSQL 17.
      - `Confirm no tests were skipped`: Fails the build if the database tests did not run.
   2. **Frontend Lint & Build Gate (`frontend-lint-build`)**:
      - Runs on `ubuntu-latest` with Node.js 22 and npm caching.
@@ -370,7 +386,7 @@ Automated integration and deployment is managed through GitHub Actions ([`.githu
   3. **Backend CD Deploy (`deploy-backend`)**:
      - Triggers **only** on direct push to branch `main` after both test gates pass.
      - `Trigger Render deploy`: Sends a POST request to Render deploy webhook URL stored in `RENDER_DEPLOY_HOOK_URL`.
-     - `Post-deploy smoke test`: Shell loop polls the `/actuator/health` endpoint up to 30 times (with 20s delays) until `"UP"` is returned.
+     - `Post-deploy smoke test`: Polls `/actuator/info` and `/actuator/health` up to 45 times (with 20s delays), and passes when the merged commit is the version running and reports `UP`. If Render blocks the requests, it shows a warning instead.
 - **Deployment Infrastructure**:
   - **Frontend**: Hosted on [Vercel](https://vercel.com) via Git integration, automatically rebuilding on `main` push with SPA rewrites via `vercel.json`.
   - **Backend**: Containerized with Docker and hosted on [Render](https://render.com), triggered via the GitHub Actions deploy hook.

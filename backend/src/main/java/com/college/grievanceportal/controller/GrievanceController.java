@@ -5,6 +5,7 @@ import com.college.grievanceportal.dto.FeedbackRequestDto;
 import com.college.grievanceportal.dto.GrievanceRequestDto;
 import com.college.grievanceportal.dto.GrievanceResponseDto;
 import com.college.grievanceportal.dto.GrievanceTrackingResponseDto;
+import com.college.grievanceportal.dto.ReopenRequestDto;
 import com.college.grievanceportal.model.entity.User;
 import com.college.grievanceportal.repository.UserRepository;
 import com.college.grievanceportal.service.GrievanceService;
@@ -116,6 +117,22 @@ public class GrievanceController {
      * Resolves the logged-in user no matter how JwtAuthFilter
      * stores the principal (User entity, email string, or id string).
      */
+    @PostMapping("/{id}/reopen")
+    @PreAuthorize("hasRole('CITIZEN')")
+    @Operation(
+            summary = "Reopen a resolved grievance",
+            description = "Rates the resolution (if not rated yet) and reopens the grievance with HIGH priority. Allowed up to 2 times, within 15 days of each resolution. Restricted to the grievance owner."
+    )
+    public ResponseEntity<ApiResponse<GrievanceResponseDto>> reopen(
+            @PathVariable Long id,
+            @Valid @RequestBody ReopenRequestDto requestDto,
+            Authentication authentication) {
+        User currentUser = getAuthenticatedUser(authentication);
+        GrievanceResponseDto response = grievanceService.reopen(
+                id, requestDto.reason(), requestDto.rating(), currentUser.getId());
+        return ResponseEntity.ok(ApiResponse.success("Grievance reopened successfully", response));
+    }
+
     private User getAuthenticatedUser(Authentication authentication) {
         Object principal = authentication.getPrincipal();
 

@@ -1,6 +1,6 @@
 package com.college.grievanceportal.dto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import lombok.Builder;
 import lombok.Data;
@@ -9,7 +9,7 @@ import lombok.Data;
 @Builder
 public class ResolutionLogResponseDto {
     public ResolutionLogResponseDto() {}
-    public ResolutionLogResponseDto(Long id, String remarks, String actionTaken, String groEmail, LocalDateTime loggedAt) {
+    public ResolutionLogResponseDto(Long id, String remarks, String actionTaken, String groEmail, Instant loggedAt) {
         this.id = id;
         this.remarks = remarks;
         this.actionTaken = actionTaken;
@@ -21,7 +21,7 @@ public class ResolutionLogResponseDto {
     private String remarks;
     private String actionTaken;
     private String groEmail;
-    private LocalDateTime loggedAt;
+    private Instant loggedAt;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -31,8 +31,8 @@ public class ResolutionLogResponseDto {
     public void setActionTaken(String actionTaken) { this.actionTaken = actionTaken; }
     public String getGroEmail() { return groEmail; }
     public void setGroEmail(String groEmail) { this.groEmail = groEmail; }
-    public LocalDateTime getLoggedAt() { return loggedAt; }
-    public void setLoggedAt(LocalDateTime loggedAt) { this.loggedAt = loggedAt; }
+    public Instant getLoggedAt() { return loggedAt; }
+    public void setLoggedAt(Instant loggedAt) { this.loggedAt = loggedAt; }
 
     public static Builder builder() { return new Builder(); }
     public static class Builder {
@@ -41,7 +41,7 @@ public class ResolutionLogResponseDto {
         public Builder remarks(String remarks) { value.remarks = remarks; return this; }
         public Builder actionTaken(String actionTaken) { value.actionTaken = actionTaken; return this; }
         public Builder groEmail(String groEmail) { value.groEmail = groEmail; return this; }
-        public Builder loggedAt(LocalDateTime loggedAt) { value.loggedAt = loggedAt; return this; }
+        public Builder loggedAt(Instant loggedAt) { value.loggedAt = loggedAt; return this; }
         public ResolutionLogResponseDto build() { return value; }
     }
 }

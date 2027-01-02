@@ -63,7 +63,8 @@ export default function GroTicketDetailPage() {
             (g) => g.id === initialTicket.id || g.trackingId === initialTicket.trackingId
           );
         }
-        if (!matched && list.length > 0) {
+        // Only without a requested ticket: showing a different one could get the wrong complaint updated
+        if (!matched && !targetGrievanceId && !targetTrackingId && !initialTicket && list.length > 0) {
           matched = list[0];
         }
 
@@ -646,13 +647,16 @@ export default function GroTicketDetailPage() {
                         <div className="flex flex-col gap-space-xs">
                           <label className="font-label-lg text-label-lg text-on-surface flex items-center justify-between" htmlFor="officer-remarks">
                             <span>Officer Remarks</span>
-                            <span className="font-body-sm text-body-sm text-outline">Optional (max 2000)</span>
+                            <span className="font-body-sm text-body-sm text-outline">
+                              {selectedStatus === 'REJECTED' ? 'Required when rejecting (max 2000)' : 'Optional (max 2000)'}
+                            </span>
                           </label>
                           <textarea
                             id="officer-remarks"
                             name="officer-remarks"
                             rows={4}
                             maxLength={2000}
+                            required={selectedStatus === 'REJECTED'}
                             value={officerRemarks}
                             onChange={(e) => setOfficerRemarks(e.target.value)}
                             placeholder="e.g. Detailed supervisory notes, technical observations, or citizen outcome summary..."

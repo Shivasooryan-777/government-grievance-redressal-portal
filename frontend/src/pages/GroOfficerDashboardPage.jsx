@@ -82,15 +82,8 @@ export default function GroOfficerDashboardPage() {
     return id.includes(q) || subj.includes(q) || dept.includes(q) || desc.includes(q);
   });
 
-  // Sort appealed tickets and HIGH-priority tickets to the top
-  const sortedDockets = [...filteredDockets].sort((a, b) => {
-    if (a.isAppealed && !b.isAppealed) return -1;
-    if (!a.isAppealed && b.isAppealed) return 1;
-    const pOrder = { HIGH: 3, MEDIUM: 2, LOW: 1 };
-    const pDiff = (pOrder[b.priority] || 0) - (pOrder[a.priority] || 0);
-    if (pDiff !== 0) return pDiff;
-    return 0;
-  });
+  // The server already sorts the queue: overdue first, then priority, then longest-waiting
+  const sortedDockets = filteredDockets;
 
   const departmentName = dockets[0]?.departmentName || 'Public Works & Utilities';
 

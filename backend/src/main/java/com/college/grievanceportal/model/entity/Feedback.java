@@ -1,6 +1,6 @@
 package com.college.grievanceportal.model.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -8,7 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OneToOne;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.Max;
@@ -20,6 +20,7 @@ import lombok.Setter;
 
 /**
  * Represents the feedback and rating provided by a Citizen after a Grievance is resolved.
+ * Each resolution can be rated once.
  * Includes an option to appeal the resolution if the citizen is unsatisfied.
  */
 @Entity
@@ -34,9 +35,13 @@ public class Feedback {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne
-    @JoinColumn(name = "grievance_id", nullable = false, unique = true)
+    @ManyToOne
+    @JoinColumn(name = "grievance_id", nullable = false)
     private Grievance grievance;
+
+    /** How many times the complaint had been reopened when this rating was given. */
+    @Column(name = "round_number", nullable = false)
+    private int roundNumber;
 
     @Min(1)
     @Max(5)
@@ -53,12 +58,14 @@ public class Feedback {
     private String appealReason;
 
     @Column(name = "submitted_at", nullable = false, updatable = false)
-    private LocalDateTime submittedAt;
+    private Instant submittedAt;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Grievance getGrievance() { return grievance; }
     public void setGrievance(Grievance grievance) { this.grievance = grievance; }
+    public int getRoundNumber() { return roundNumber; }
+    public void setRoundNumber(int roundNumber) { this.roundNumber = roundNumber; }
     public Integer getRating() { return rating; }
     public void setRating(Integer rating) { this.rating = rating; }
     public String getComment() { return comment; }
@@ -67,11 +74,11 @@ public class Feedback {
     public void setIsAppealed(Boolean appealed) { isAppealed = appealed; }
     public String getAppealReason() { return appealReason; }
     public void setAppealReason(String appealReason) { this.appealReason = appealReason; }
-    public LocalDateTime getSubmittedAt() { return submittedAt; }
-    public void setSubmittedAt(LocalDateTime submittedAt) { this.submittedAt = submittedAt; }
+    public Instant getSubmittedAt() { return submittedAt; }
+    public void setSubmittedAt(Instant submittedAt) { this.submittedAt = submittedAt; }
 
     @PrePersist
     protected void onCreate() {
-        submittedAt = LocalDateTime.now();
+        submittedAt = Instant.now();
     }
 }

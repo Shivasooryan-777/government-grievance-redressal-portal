@@ -8,7 +8,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Entity
 @Table(name = "users")
@@ -48,7 +48,7 @@ public class User {
     private Department department;
 
     @Column(name = "created_at")
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -64,8 +64,8 @@ public class User {
     public void setRole(Role role) { this.role = role; }
     public Department getDepartment() { return department; }
     public void setDepartment(Department department) { this.department = department; }
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 
     public static Builder builder() { return new Builder(); }
     public static class Builder {
@@ -77,12 +77,12 @@ public class User {
         public Builder phoneNumber(String phoneNumber) { value.phoneNumber = phoneNumber; return this; }
         public Builder role(Role role) { value.role = role; return this; }
         public Builder department(Department department) { value.department = department; return this; }
-        public Builder createdAt(LocalDateTime createdAt) { value.createdAt = createdAt; return this; }
+        public Builder createdAt(Instant createdAt) { value.createdAt = createdAt; return this; }
         public User build() { return value; }
     }
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now();
+        createdAt = Instant.now();
     }
 }
