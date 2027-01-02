@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -39,11 +40,27 @@ public class GroController {
     @PreAuthorize("hasRole('GRO')")
     @Operation(
             summary = "Get departmental grievance queue",
-            description = "Retrieves prioritized grievance queue for the authenticated GRO's department. Restricted to GRO role."
+            description = "Retrieves prioritized grievance queue for the authenticated GRO's department. Returns everything unless page (from 0) or size (up to 100) is given. Restricted to GRO role."
     )
-    public ResponseEntity<ApiResponse<List<GrievanceResponseDto>>> getQueue(Authentication authentication) {
-        List<GrievanceResponseDto> queue = grievanceService.getQueueForGro(extractIdentifier(authentication));
-        return ResponseEntity.ok(ApiResponse.success("Queue retrieved successfully", queue));
+    public ResponseEntity<ApiResponse<List<GrievanceResponseDto>>> getQueue(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
+            Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.list("Queue retrieved successfully",
+                grievanceService.getQueueForGro(extractIdentifier(authentication), PageRequests.of(page, size))));
+    }
+
+    @GetMapping("/grievances/{id}")
+    @PreAuthorize("hasRole('GRO')")
+    @Operation(
+            summary = "Get one grievance of the officer's department",
+            description = "Retrieves a single open or closed grievance with its history. Restricted to officers of the grievance's department."
+    )
+    public ResponseEntity<ApiResponse<GrievanceResponseDto>> getGrievance(
+            @PathVariable Long id,
+            Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.success("Grievance retrieved successfully",
+                grievanceService.getGrievanceForGro(id, extractIdentifier(authentication))));
     }
 
     @PatchMapping("/grievances/{id}/status")
@@ -62,11 +79,6 @@ public class GroController {
         return ResponseEntity.ok(ApiResponse.success("Status updated successfully", updated));
     }
 
-    /**
-     * The JWT filter stores the full User entity as the principal, so
-     * authentication.getName() would return the entity's toString() instead
-     * of the email. We therefore read the email straight from the principal.
-     */
     @PostMapping("/grievances/{id}/transfer")
     @PreAuthorize("hasRole('GRO')")
     @Operation(
@@ -97,6 +109,11 @@ public class GroController {
         return ResponseEntity.ok(ApiResponse.success("Priority raised successfully", updated));
     }
 
+    /**
+     * The JWT filter stores the full User entity as the principal, so
+     * authentication.getName() would return the entity's toString() instead
+     * of the email. We therefore read the email straight from the principal.
+     */
     private String extractIdentifier(Authentication authentication) {
         Object principal = authentication.getPrincipal();
         if (principal instanceof User user) {

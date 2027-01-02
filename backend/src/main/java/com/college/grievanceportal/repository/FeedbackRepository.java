@@ -12,6 +12,6 @@ import java.util.Optional;
  */
 @Repository
 public interface FeedbackRepository extends JpaRepository<Feedback, Long> {
-    List<Feedback> findByGrievanceIdOrderByRoundNumberAsc(Long grievanceId);
+    List<Feedback> findByGrievanceIdInOrderByRoundNumberAsc(List<Long> grievanceIds);
     Optional<Feedback> findByGrievanceIdAndRoundNumber(Long grievanceId, int roundNumber);
 }

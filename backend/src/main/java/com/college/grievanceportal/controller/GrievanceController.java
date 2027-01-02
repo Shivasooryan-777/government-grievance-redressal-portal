@@ -22,6 +22,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -63,18 +64,30 @@ public class GrievanceController {
     @PreAuthorize("hasRole('CITIZEN')")
     @Operation(
             summary = "Get grievances filed by authenticated citizen",
-            description = "Retrieves all grievances filed by the currently authenticated citizen with resolution logs and feedback. Restricted to CITIZEN role."
+            description = "Retrieves grievances filed by the currently authenticated citizen with resolution logs and feedback, newest first. Returns everything unless page (from 0) or size (up to 100) is given. Restricted to CITIZEN role."
     )
-    public ResponseEntity<ApiResponse<List<GrievanceResponseDto>>> getMyGrievances(Authentication authentication) {
+    public ResponseEntity<ApiResponse<List<GrievanceResponseDto>>> getMyGrievances(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
+            Authentication authentication) {
 
         User currentUser = getAuthenticatedUser(authentication);
-        List<GrievanceResponseDto> grievances = grievanceService.getGrievancesForCitizen(currentUser.getId());
+        return ResponseEntity.ok(ApiResponse.list("Grievances fetched successfully",
+                grievanceService.getGrievancesForCitizen(currentUser.getId(), PageRequests.of(page, size))));
+    }
 
-        return ResponseEntity.ok(ApiResponse.<List<GrievanceResponseDto>>builder()
-                .success(true)
-                .message("Grievances fetched successfully")
-                .data(grievances)
-                .build());
+    @GetMapping("/{id}")
+    @PreAuthorize("hasRole('CITIZEN')")
+    @Operation(
+            summary = "Get one grievance filed by the authenticated citizen",
+            description = "Retrieves a single grievance with its history and feedback. Restricted to the grievance owner."
+    )
+    public ResponseEntity<ApiResponse<GrievanceResponseDto>> getGrievance(
+            @PathVariable Long id,
+            Authentication authentication) {
+        User currentUser = getAuthenticatedUser(authentication);
+        return ResponseEntity.ok(ApiResponse.success("Grievance fetched successfully",
+                grievanceService.getGrievanceForCitizen(id, currentUser.getId())));
     }
 
     /**
@@ -113,10 +126,6 @@ public class GrievanceController {
         return ResponseEntity.ok(ApiResponse.success("Feedback submitted successfully", response));
     }
 
-    /**
-     * Resolves the logged-in user no matter how JwtAuthFilter
-     * stores the principal (User entity, email string, or id string).
-     */
     @PostMapping("/{id}/reopen")
     @PreAuthorize("hasRole('CITIZEN')")
     @Operation(
@@ -133,6 +142,10 @@ public class GrievanceController {
         return ResponseEntity.ok(ApiResponse.success("Grievance reopened successfully", response));
     }
 
+    /**
+     * Resolves the logged-in user no matter how JwtAuthFilter
+     * stores the principal (User entity, email string, or id string).
+     */
     private User getAuthenticatedUser(Authentication authentication) {
         Object principal = authentication.getPrincipal();
 

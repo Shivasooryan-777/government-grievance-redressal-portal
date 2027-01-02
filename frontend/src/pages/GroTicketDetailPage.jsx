@@ -46,9 +46,16 @@ export default function GroTicketDetailPage() {
     }
     setErrorMessage('');
     try {
-      const res = await api.get('/api/gro/queue');
+      // Ask for one complaint when its id is known, or for the most urgent one when none was requested
+      let path = '/api/gro/queue';
+      if (targetGrievanceId) {
+        path = `/api/gro/grievances/${encodeURIComponent(targetGrievanceId)}`;
+      } else if (!targetTrackingId) {
+        path = '/api/gro/queue?size=1';
+      }
+      const res = await api.get(path);
       if (res.data && res.data.success) {
-        const list = res.data.data || [];
+        const list = [].concat(res.data.data || []);
         let matched = null;
         if (targetGrievanceId) {
           matched = list.find((g) => String(g.id) === String(targetGrievanceId));
@@ -68,7 +75,7 @@ export default function GroTicketDetailPage() {
           matched = list[0];
         }
 
-        if (matched) {
+        if (matched && ['PENDING', 'IN_PROGRESS'].includes(matched.status)) {
           setTicket(matched);
           setEvaluatorState('active');
         } else {

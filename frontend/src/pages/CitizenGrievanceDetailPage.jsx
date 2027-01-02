@@ -48,9 +48,16 @@ export default function CitizenGrievanceDetailPage() {
     }
     setErrorMessage('');
     try {
-      const res = await api.get('/api/grievances/mine');
+      // Ask for one complaint when its id is known, or for the newest one when none was requested
+      let path = '/api/grievances/mine';
+      if (targetGrievanceId) {
+        path = `/api/grievances/${encodeURIComponent(targetGrievanceId)}`;
+      } else if (!targetTrackingId) {
+        path = '/api/grievances/mine?size=1';
+      }
+      const res = await api.get(path);
       if (res.data && res.data.success) {
-        const list = res.data.data || [];
+        const list = [].concat(res.data.data || []);
         if (list.length === 0) {
           setScreenState('empty');
           return;
@@ -84,7 +91,8 @@ export default function CitizenGrievanceDetailPage() {
       }
     } catch (err) {
       console.error('Failed to fetch citizen grievance:', err);
-      if (!dossier) {
+      // A refused complaint must not stay on screen, for example after someone else signs in on this device
+      if (!dossier || [403, 404].includes(err.response?.status)) {
         setErrorMessage(
           err.response?.data?.message ||
           'Failed to synchronize dossier with Central Grievance Monitoring Registry.'

@@ -4,10 +4,15 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -87,11 +92,19 @@ public class GrievanceService {
         return mapToResponse(grievanceRepository.save(grievance));
     }
 
+    /** The citizen's own complaints, newest first. */
     @Transactional(readOnly = true)
-    public List<GrievanceResponseDto> getGrievancesForCitizen(Long citizenId) {
-        return grievanceRepository.findByCitizenId(citizenId).stream()
-                .map(this::mapToResponse)
-                .toList();
+    public Page<GrievanceResponseDto> getGrievancesForCitizen(Long citizenId, Pageable pageable) {
+        return mapToResponses(grievanceRepository.findByCitizenIdOrderByCreatedAtDescIdDesc(citizenId, pageable));
+    }
+
+    @Transactional(readOnly = true)
+    public GrievanceResponseDto getGrievanceForCitizen(Long grievanceId, Long citizenId) {
+        Grievance grievance = findGrievance(grievanceId);
+        if (!grievance.getCitizen().getId().equals(citizenId)) {
+            throw new AccessDeniedException("You can only view your own grievances");
+        }
+        return mapToResponse(grievance);
     }
 
     /**
@@ -99,16 +112,21 @@ public class GrievanceService {
      * overdue first, then highest priority, then the longest-waiting.
      */
     @Transactional(readOnly = true)
-    public List<GrievanceResponseDto> getQueueForGro(String groIdentifier) {
+    public Page<GrievanceResponseDto> getQueueForGro(String groIdentifier, Pageable pageable) {
         User gro = findGro(groIdentifier);
         if (gro.getDepartment() == null) {
             throw new IllegalArgumentException("GRO has no department assigned");
         }
-        return grievanceRepository.findByDepartmentIdAndStatusIn(
-                gro.getDepartment().getId(), List.of(Status.PENDING, Status.IN_PROGRESS)).stream()
-            .sorted(GrievanceRules.queueOrder(now()))
-            .map(this::mapToResponse)
-            .toList();
+        return mapToResponses(grievanceRepository.findQueue(
+                gro.getDepartment().getId(), List.of(Status.PENDING, Status.IN_PROGRESS), now(), pageable));
+    }
+
+    /** One complaint of the officer's own department, open or closed. */
+    @Transactional(readOnly = true)
+    public GrievanceResponseDto getGrievanceForGro(Long grievanceId, String groIdentifier) {
+        Grievance grievance = findGrievance(grievanceId);
+        requireSameDepartment(grievance, findGro(groIdentifier));
+        return mapToResponse(grievance);
     }
 
     /**
@@ -518,10 +536,29 @@ public class GrievanceService {
         return trackingId;
     }
 
-    private GrievanceResponseDto mapToResponse(Grievance g) {
+    private GrievanceResponseDto mapToResponse(Grievance grievance) {
+        return mapToResponses(new PageImpl<>(List.of(grievance))).getContent().get(0);
+    }
+
+    /** Loads the history and ratings of all the given complaints together, not one complaint at a time. */
+    private Page<GrievanceResponseDto> mapToResponses(Page<Grievance> grievances) {
+        if (!grievances.hasContent()) {
+            return grievances.map(g -> mapToResponse(g, List.of(), List.of()));
+        }
+        List<Long> ids = grievances.stream().map(Grievance::getId).toList();
+        Map<Long, List<ResolutionLog>> logs = resolutionLogRepository
+                .findByGrievanceIdInOrderByLoggedAtAscIdAsc(ids).stream()
+                .collect(Collectors.groupingBy(log -> log.getGrievance().getId()));
+        Map<Long, List<Feedback>> feedbacks = feedbackRepository
+                .findByGrievanceIdInOrderByRoundNumberAsc(ids).stream()
+                .collect(Collectors.groupingBy(feedback -> feedback.getGrievance().getId()));
+        return grievances.map(g -> mapToResponse(g,
+                logs.getOrDefault(g.getId(), List.of()), feedbacks.getOrDefault(g.getId(), List.of())));
+    }
+
+    private GrievanceResponseDto mapToResponse(Grievance g, List<ResolutionLog> logs, List<Feedback> feedbacks) {
         Instant now = now();
-        List<ResolutionLog> logs = resolutionLogRepository.findByGrievanceIdOrderByLoggedAtAscIdAsc(g.getId());
-        Feedback feedback = feedbackToShow(g, feedbackRepository.findByGrievanceIdOrderByRoundNumberAsc(g.getId()));
+        Feedback feedback = feedbackToShow(g, feedbacks);
 
         return GrievanceResponseDto.builder()
                 .id(g.getId())

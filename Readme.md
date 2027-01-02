@@ -216,13 +216,15 @@ All API responses are wrapped in a standard JSON envelope:
 | `POST` | `/api/auth/register` | Public | Register a new citizen account with BCrypt password hashing and initial JWT |
 | `POST` | `/api/auth/login` | Public | Authenticate citizen or GRO credentials and issue JWT Bearer token |
 | `POST` | `/api/grievances` | `CITIZEN` | Submit a new grievance docket with auto-generated tracking ID |
-| `GET` | `/api/grievances/mine` | `CITIZEN` | Retrieve all grievances filed by the authenticated citizen |
+| `GET` | `/api/grievances/mine` | `CITIZEN` | Retrieve the grievances filed by the authenticated citizen, newest first |
+| `GET` | `/api/grievances/{id}` | `CITIZEN` | Retrieve one of the citizen's own grievances with its history |
 | `GET` | `/api/grievances/track/{trackingId}` | Public | Look up public grievance status and assigned department without authentication |
 | `POST` | `/api/grievances/{id}/feedback` | `CITIZEN` | Submit 1–5 star rating and feedback for a resolved grievance |
 | `POST` | `/api/grievances/{id}/reopen` | `CITIZEN` | Rate the resolution (if not rated yet) and reopen the grievance in one step |
 | `PATCH` | `/api/feedback/{feedbackId}/appeal` | `CITIZEN` | Reopen a grievance that has already been rated |
 | `GET` | `/api/departments` | Signed in | List all departments |
 | `GET` | `/api/gro/queue` | `GRO` | Retrieve department-scoped grievance queue for officer |
+| `GET` | `/api/gro/grievances/{id}` | `GRO` | Retrieve one grievance of the officer's department, open or closed |
 | `PATCH` | `/api/gro/grievances/{id}/status` | `GRO` | Update grievance status, log official remarks and action taken, notify citizen |
 | `POST` | `/api/gro/grievances/{id}/transfer` | `GRO` | Transfer an open grievance to another department with a reason |
 | `PATCH` | `/api/gro/grievances/{id}/priority` | `GRO` | Raise the priority of an open grievance |
@@ -230,6 +232,8 @@ All API responses are wrapped in a standard JSON envelope:
 | `GET` | `/actuator/info` | Public | Commit of the running version, used by the deploy check |
 | `GET` | `/swagger-ui/index.html` | Public | Interactive OpenAPI 3.0 / Swagger UI documentation |
 
+> The two lists return everything by default. Add `?page=0&size=20` to get one page (up to 100 per page) together with a `paging` object holding the totals.
+>
 > For complete request and response schema models, visit the live [Swagger UI](https://government-grievance-redressal-portal.onrender.com/swagger-ui/index.html).
 
 ---
@@ -346,20 +350,20 @@ The frontend starts at `http://localhost:5173`.
 
 ## Testing
 
-The backend has 71 tests in `backend/src/test/java/com/college/grievanceportal/`:
+The backend has 73 tests in `backend/src/test/java/com/college/grievanceportal/`:
 
-- **Unit tests (48)** in `service/`. Repositories and mail are mocked, so they need no database.
+- **Unit tests (47)** in `service/`. Repositories and mail are mocked, so they need no database.
   - `AuthServiceTest` (7 tests: registration, credential validation, JWT claims)
-  - `GrievanceRulesTest` (20 tests: allowed status changes, reopen limits, overdue grievances, queue order)
+  - `GrievanceRulesTest` (19 tests: allowed status changes, reopen limits, overdue grievances)
   - `GrievanceServiceTest` (15 tests: submission, citizen queries, GRO authorization, tracking, appeals)
   - `NotificationServiceTest` (6 tests: status alerts, appeal confirmations, SMTP failure isolation)
-- **Database tests (23)** in `database/`. They start the whole application and run in GitHub Actions against a temporary PostgreSQL. They are skipped on a local machine unless `TEST_DB_URL` points at a local database with `test` in its name.
-  - `GrievanceApiTest` (19 tests: full complaint lifecycle, sign-in, roles, ownership, transfers, reopening, simultaneous requests, public tracking privacy, validation)
+- **Database tests (26)** in `database/`. They start the whole application and run in GitHub Actions against a temporary PostgreSQL. They are skipped on a local machine unless `TEST_DB_URL` points at a local database with `test` in its name.
+  - `GrievanceApiTest` (22 tests: full complaint lifecycle, sign-in, roles, ownership, transfers, reopening, queue order, paging, query counts, simultaneous requests, public tracking privacy, validation)
   - `SchemaMigrationTest` (4 tests: empty database, existing database, existing complaints, allowed values)
 
 ### Changing the database
 
-Flyway runs the scripts in `backend/src/main/resources/db/migration` when the backend starts. To change a table, add a new script such as `V3__add_attachments.sql`. Never edit a script that has already been deployed.
+Flyway runs the scripts in `backend/src/main/resources/db/migration` when the backend starts. To change a table, add a new script such as `V4__add_attachments.sql`. Never edit a script that has already been deployed.
 
 To run the tests locally and generate JaCoCo coverage reports:
 ```bash
@@ -378,7 +382,7 @@ Automated integration and deployment is managed through GitHub Actions ([`.githu
   1. **Backend Test Gate (`backend-test`)**:
      - Runs on `ubuntu-latest` with Java 17 Temurin and Maven caching.
      - `Compile gate`: Runs `mvn -B -ntp -DskipTests compile` to verify compilation.
-     - `Unit and database tests`: Runs `mvn -B -ntp test` across all 71 tests, using a temporary PostgreSQL 17.
+     - `Unit and database tests`: Runs `mvn -B -ntp test` across all 73 tests, using a temporary PostgreSQL 17.
      - `Confirm no tests were skipped`: Fails the build if the database tests did not run.
   2. **Frontend Lint & Build Gate (`frontend-lint-build`)**:
      - Runs on `ubuntu-latest` with Node.js 22 and npm caching.

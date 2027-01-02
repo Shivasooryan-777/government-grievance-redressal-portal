@@ -5,6 +5,9 @@ import com.college.grievanceportal.model.enums.Status;
 import com.college.grievanceportal.repository.GrievanceRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +67,9 @@ class GrievanceApiTest {
 
     @Autowired
     private GrievanceRepository grievanceRepository;
+
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
     private record Reply(int status, JsonNode body) {
         JsonNode data() {
@@ -293,9 +299,12 @@ class GrievanceApiTest {
     void queue_showsUrgentComplaintsFirst() throws Exception {
         String citizen = registerCitizen();
         String officer = signIn(ROADS_OFFICER);
+        JsonNode low = fileComplaint(citizen, "roads", "Low");
+        JsonNode waiting = fileComplaint(citizen, "roads", "Waiting");
         JsonNode recent = fileComplaint(citizen, "roads", "Recent");
         JsonNode raised = fileComplaint(citizen, "roads", "Raised");
         JsonNode overdue = fileComplaint(citizen, "roads", "Overdue");
+        jdbc.update("update grievances set priority = 'LOW' where id = ?", low.path("id").asLong());
         jdbc.update("update grievances set due_at = ? where id = ?", daysAgo(1), overdue.path("id").asLong());
 
         String priorityPath = "/api/gro/grievances/" + raised.path("id").asLong() + "/priority";
@@ -305,13 +314,97 @@ class GrievanceApiTest {
 
         List<String> mine = new ArrayList<>();
         for (JsonNode complaint : get("/api/gro/queue", officer).data()) {
-            for (JsonNode filed : List.of(recent, raised, overdue)) {
+            for (JsonNode filed : List.of(low, waiting, recent, raised, overdue)) {
                 if (filed.path("id").asLong() == complaint.path("id").asLong()) {
                     mine.add(complaint.path("subject").asText());
                 }
             }
         }
-        assertEquals(List.of("Overdue", "Raised", "Recent"), mine);
+        assertEquals(List.of("Overdue", "Raised", "Waiting", "Recent", "Low"), mine);
+    }
+
+    @Test
+    @DisplayName("One complaint can be opened by its citizen and by its department's officer, and by nobody else")
+    void singleComplaint_isPrivate() throws Exception {
+        String citizen = registerCitizen();
+        String officer = signIn(WATER_OFFICER);
+        JsonNode filed = fileComplaint(citizen, "water");
+        long id = filed.path("id").asLong();
+        String citizenPath = "/api/grievances/" + id;
+        String officerPath = "/api/gro/grievances/" + id;
+        updateStatus(id, "RESOLVED", officer);
+
+        for (Reply reply : List.of(get(citizenPath, citizen), get(officerPath, officer))) {
+            assertEquals(200, reply.status());
+            assertEquals(filed.path("trackingId").asText(), reply.data().path("trackingId").asText());
+            assertEquals(2, reply.data().path("history").size());
+        }
+        assertEquals(401, get(citizenPath, null).status());
+        assertEquals(403, get(citizenPath, registerCitizen()).status());
+        assertEquals(403, get(citizenPath, officer).status());
+        assertEquals(401, get(officerPath, null).status());
+        assertEquals(403, get(officerPath, signIn(ROADS_OFFICER)).status());
+        assertEquals(403, get(officerPath, citizen).status());
+        assertEquals(404, get("/api/grievances/999999999", citizen).status());
+        assertEquals(400, get("/api/grievances/not-a-number", citizen).status());
+    }
+
+    @Test
+    @DisplayName("Lists can be read page by page without missing or repeating anything")
+    void lists_canBePaged() throws Exception {
+        String citizen = registerCitizen();
+        String officer = signIn(ROADS_OFFICER);
+        for (String subject : List.of("First", "Second", "Third")) {
+            fileComplaint(citizen, "roads", subject);
+        }
+
+        Reply firstPage = get("/api/grievances/mine?page=0&size=2", citizen);
+        assertEquals(List.of("Third", "Second"), texts(firstPage.data(), "subject"));
+        assertEquals(objectMapper.readTree("{\"page\":0,\"size\":2,\"totalItems\":3,\"totalPages\":2}"),
+                firstPage.body().path("paging"));
+        assertEquals(List.of("First"), texts(get("/api/grievances/mine?page=1&size=2", citizen).data(), "subject"));
+
+        Reply pastTheEnd = get("/api/grievances/mine?page=9&size=2", citizen);
+        assertEquals(0, pastTheEnd.data().size());
+        assertEquals(3, pastTheEnd.body().path("paging").path("totalItems").asInt());
+
+        Reply wholeQueue = get("/api/gro/queue", officer);
+        assertFalse(wholeQueue.body().has("paging"));
+        List<String> pageByPage = new ArrayList<>();
+        int pages = get("/api/gro/queue?size=2", officer).body().path("paging").path("totalPages").asInt();
+        for (int page = 0; page < pages; page++) {
+            pageByPage.addAll(texts(get("/api/gro/queue?size=2&page=" + page, officer).data(), "trackingId"));
+        }
+        assertEquals(texts(wholeQueue.data(), "trackingId"), pageByPage);
+
+        for (String query : List.of("page=-1", "page=1000001", "size=0", "size=101", "size=lots")) {
+            assertEquals(400, get("/api/grievances/mine?" + query, citizen).status(), query);
+        }
+    }
+
+    @Test
+    @DisplayName("Longer lists do not need more database queries")
+    void longerLists_needNoExtraQueries() throws Exception {
+        String citizen = registerCitizen();
+        String waterOfficer = signIn(WATER_OFFICER);
+        String roadsOfficer = signIn(ROADS_OFFICER);
+        long first = fileComplaint(citizen, "water", "First").path("id").asLong();
+        updateStatus(first, "RESOLVED", waterOfficer);
+        reopen(first, 1, citizen);
+        long citizenQueries = queriesFor("/api/grievances/mine", citizen);
+        long queueQueries = queriesFor("/api/gro/queue", waterOfficer);
+
+        // Different officers, departments, ratings and histories: each could cause queries of its own
+        long roads = fileComplaint(citizen, "roads", "Second").path("id").asLong();
+        updateStatus(roads, "RESOLVED", roadsOfficer);
+        rate(roads, 4, citizen);
+        long forwarded = fileComplaint(citizen, "roads", "Third").path("id").asLong();
+        transfer(forwarded, "WATER", roadsOfficer);
+        long fourth = fileComplaint(citizen, "water", "Fourth").path("id").asLong();
+        updateStatus(fourth, "IN_PROGRESS", waterOfficer);
+
+        assertEquals(citizenQueries, queriesFor("/api/grievances/mine", citizen));
+        assertEquals(queueQueries, queriesFor("/api/gro/queue", waterOfficer));
     }
 
     @Test
@@ -413,6 +506,24 @@ class GrievanceApiTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Counts the database queries behind one successful request. */
+    private long queriesFor(String path, String token) throws Exception {
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        assertEquals(200, get(path, token).status());
+        long queries = statistics.getPrepareStatementCount();
+        statistics.setStatisticsEnabled(false);
+        assertTrue(queries > 0, "the queries were counted");
+        return queries;
+    }
+
+    private List<String> texts(JsonNode complaints, String field) {
+        return StreamSupport.stream(complaints.spliterator(), false)
+                .map(complaint -> complaint.path(field).asText())
+                .toList();
     }
 
     private Timestamp daysAgo(int days) {
