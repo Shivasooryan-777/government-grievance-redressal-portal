@@ -5,8 +5,10 @@ import com.college.grievanceportal.dto.AuthResponseDto;
 import com.college.grievanceportal.dto.LoginRequestDto;
 import com.college.grievanceportal.dto.RegisterRequestDto;
 import com.college.grievanceportal.service.AuthService;
+import com.college.grievanceportal.service.LoginAttemptLimiter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final LoginAttemptLimiter loginAttemptLimiter;
 
     @PostMapping("/register")
     @Operation(
@@ -44,11 +47,14 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(
             summary = "Authenticate user and issue JWT",
-            description = "Authenticates user credentials (CITIZEN or GRO) and returns a signed JWT Bearer token.",
+            description = "Authenticates user credentials (CITIZEN or GRO) and returns a signed JWT Bearer token. Returns 429 after 5 wrong passwords within 15 minutes.",
             security = {}
     )
-    public ResponseEntity<ApiResponse<AuthResponseDto>> login(@Valid @RequestBody LoginRequestDto request) {
-        AuthResponseDto response = authService.login(request);
+    public ResponseEntity<ApiResponse<AuthResponseDto>> login(
+            @Valid @RequestBody LoginRequestDto request,
+            HttpServletRequest httpRequest) {
+        AuthResponseDto response = loginAttemptLimiter.attempt(
+                request.getEmail(), ClientAddress.of(httpRequest), () -> authService.login(request));
         return ResponseEntity.ok(
                 ApiResponse.success("Login successful", response)
         );

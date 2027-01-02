@@ -248,7 +248,8 @@ The platform implements multi-layered security practices verified directly in co
 - **Input & Bean Validation**: Incoming DTO payloads are validated with Jakarta Validation (`@Valid`, `@NotBlank`, `@Size`, `@Min`, `@Max`) to reject malformed input before processing.
 - **SQL Injection Prevention**: All database interactions use Spring Data JPA repository interfaces and parameterized queries, preventing SQL injection vulnerabilities.
 - **CORS Whitelisting**: Cross-Origin Resource Sharing is strictly constrained to origins configured via the `CORS_ALLOWED_ORIGINS` environment variable (`SecurityConfig.java`).
-- **Zero Hardcoded Secrets**: All sensitive values (database credentials, JWT signing secret, mail credentials) are externalized through environment variables and never checked into source control.
+- **Password Guessing Limits**: After 5 wrong passwords for an account within 15 minutes, further attempts from that internet address get `429 Too Many Requests`. The limit is per address, so nobody can lock an officer out from elsewhere (`LoginAttemptLimiter.java`).
+- **No Fallback Secrets**: Secrets come only from environment variables. The backend refuses to start without a private `JWT_SECRET`, and never creates officer accounts with a missing, short or published password (`JwtProvider.java`, `DataSeeder.java`).
 
 ---
 
@@ -305,7 +306,7 @@ government-grievance-redressal-portal/
 
 ### Backend Environment Variables
 
-Configure these variables in your environment or a `backend/.env` file:
+Copy `backend/.env.example` to `backend/.env` and fill in these values. Spring Boot does not read `.env` by itself, so load it as shown under Backend Setup or in your IDE:
 
 | Variable | Purpose | Example Placeholder |
 |---|---|---|
@@ -314,9 +315,9 @@ Configure these variables in your environment or a `backend/.env` file:
 | `DB_PASSWORD` | PostgreSQL database password | `your_local_db_password` |
 | `SERVER_PORT` | HTTP server listening port | `8080` |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated list of allowed frontend origins | `http://localhost:5173,http://localhost:3000` |
-| `JWT_SECRET` | Base64-encoded secret key (≥256-bit) for JWT signing | `your_base64_encoded_256_bit_secret_key_here` |
+| `JWT_SECRET` | **Required.** Base64-encoded secret key (≥256-bit) for JWT signing | Create one with `openssl rand -base64 48` |
 | `JWT_EXPIRATION_MS` | JWT validity lifetime in milliseconds | `86400000` |
-| `GRO_DEFAULT_PASSWORD` | Seed password for initial departmental GRO accounts | `YourSecureGroDefaultPassword123!` |
+| `GRO_DEFAULT_PASSWORD` | Password for the officer accounts created on the first start, at least 12 characters | `a_private_password` |
 | `MAIL_HOST` | SMTP relay server hostname | `smtp-relay.brevo.com` |
 | `MAIL_PORT` | SMTP port with STARTTLS | `587` |
 | `MAIL_USERNAME` | Brevo SMTP account login identifier | `your_smtp_login_email@example.com` |
@@ -326,7 +327,7 @@ Configure these variables in your environment or a `backend/.env` file:
 ### Backend Setup
 ```bash
 cd backend
-mvn clean install
+set -a && source .env && set +a   # Git Bash, macOS or Linux
 mvn spring-boot:run
 ```
 The backend API starts at `http://localhost:8080`. Swagger UI is available at `http://localhost:8080/swagger-ui/index.html`.
@@ -350,20 +351,25 @@ The frontend starts at `http://localhost:5173`.
 
 ## Testing
 
-The backend has 73 tests in `backend/src/test/java/com/college/grievanceportal/`:
+The backend has 110 tests in `backend/src/test/java/com/college/grievanceportal/`:
 
-- **Unit tests (47)** in `service/`. Repositories and mail are mocked, so they need no database.
+- **Unit tests (80)** in `service/`, `config/`, `controller/` and `dto/`. Repositories and mail are mocked, so they need no database.
   - `AuthServiceTest` (7 tests: registration, credential validation, JWT claims)
   - `GrievanceRulesTest` (19 tests: allowed status changes, reopen limits, overdue grievances)
   - `GrievanceServiceTest` (15 tests: submission, citizen queries, GRO authorization, tracking, appeals)
   - `NotificationServiceTest` (6 tests: status alerts, appeal confirmations, SMTP failure isolation)
-- **Database tests (26)** in `database/`. They start the whole application and run in GitHub Actions against a temporary PostgreSQL. They are skipped on a local machine unless `TEST_DB_URL` points at a local database with `test` in its name.
-  - `GrievanceApiTest` (22 tests: full complaint lifecycle, sign-in, roles, ownership, transfers, reopening, queue order, paging, query counts, simultaneous requests, public tracking privacy, validation)
-  - `SchemaMigrationTest` (4 tests: empty database, existing database, existing complaints, allowed values)
+  - `LoginAttemptLimiterTest` (5 tests: password guessing limits)
+  - `JwtProviderTest` (7 tests: refused secrets, tokens from another secret)
+  - `DataSeederTest` (6 tests: officer accounts and their password)
+  - `ClientAddressTest` (2 tests: finding the visitor's real address)
+  - `RegisterRequestDtoTest` (13 tests: names, emails and Indian mobile numbers)
+- **Database tests (30)** in `database/`. They start the whole application and run in GitHub Actions against a temporary PostgreSQL. They are skipped on a local machine unless `TEST_DB_URL` points at a local database with `test` in its name.
+  - `GrievanceApiTest` (25 tests: full complaint lifecycle, sign-in and its limits, clear errors, roles, ownership, transfers, reopening, queue order, paging, query counts, simultaneous requests, public tracking privacy, validation)
+  - `SchemaMigrationTest` (5 tests: empty database, existing database, existing complaints, existing emails, allowed values)
 
 ### Changing the database
 
-Flyway runs the scripts in `backend/src/main/resources/db/migration` when the backend starts. To change a table, add a new script such as `V4__add_attachments.sql`. Never edit a script that has already been deployed.
+Flyway runs the scripts in `backend/src/main/resources/db/migration` when the backend starts. To change a table, add a new script such as `V5__add_attachments.sql`. Never edit a script that has already been deployed.
 
 To run the tests locally and generate JaCoCo coverage reports:
 ```bash
@@ -382,7 +388,7 @@ Automated integration and deployment is managed through GitHub Actions ([`.githu
   1. **Backend Test Gate (`backend-test`)**:
      - Runs on `ubuntu-latest` with Java 17 Temurin and Maven caching.
      - `Compile gate`: Runs `mvn -B -ntp -DskipTests compile` to verify compilation.
-     - `Unit and database tests`: Runs `mvn -B -ntp test` across all 73 tests, using a temporary PostgreSQL 17.
+     - `Unit and database tests`: Runs `mvn -B -ntp test` across all 110 tests, using a temporary PostgreSQL 17.
      - `Confirm no tests were skipped`: Fails the build if the database tests did not run.
   2. **Frontend Lint & Build Gate (`frontend-lint-build`)**:
      - Runs on `ubuntu-latest` with Node.js 22 and npm caching.

@@ -19,6 +19,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -112,6 +113,21 @@ class SchemaMigrationTest {
         assertEquals(0, number("select reopen_count from " + SCHEMA + ".grievances where id = 1"));
         assertEquals(1, number("select reopen_count from " + SCHEMA + ".grievances where id = 2"));
         assertEquals(1, number("select count(*) from " + SCHEMA + ".resolution_logs where to_status = 'RESOLVED'"));
+    }
+
+    @Test
+    @DisplayName("Existing emails become lower case, except when that would mix up two accounts")
+    void existingEmails_becomeLowerCase() throws SQLException {
+        ScriptUtils.executeSqlScript(dataSource.getConnection(),
+                new ClassPathResource("db/migration/V1__baseline_schema.sql"));
+        for (String email : List.of("Asha@Example.com", "ravi@example.com", "Twin@example.com", "twin@example.com")) {
+            insertUser(email, Role.CITIZEN);
+        }
+
+        flywayForTemporarySchema().migrate();
+
+        assertEquals(List.of("asha@example.com", "ravi@example.com", "Twin@example.com", "twin@example.com"),
+                jdbc.queryForList("select email from " + SCHEMA + ".users order by id", String.class));
     }
 
     @Test

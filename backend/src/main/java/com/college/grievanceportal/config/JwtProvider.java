@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -17,11 +18,19 @@ import java.util.function.Function;
 @Component
 public class JwtProvider {
 
-    @Value("${app.jwt.secret}")
-    private String secret;
+    /** Start of the example key that was once published in this repository. Anyone could sign tokens with it. */
+    private static final String PUBLISHED_KEY_START = "ThisIsAVeryLongSecretKey";
 
-    @Value("${app.jwt.expiration-ms}")
-    private long expiration;
+    private final SecretKey signInKey;
+    private final long expiration;
+
+    /** Checks the secret straight away, so a badly configured app never starts. */
+    public JwtProvider(
+            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.expiration-ms}") long expiration) {
+        this.signInKey = readKey(secret);
+        this.expiration = expiration;
+    }
 
     public String generateToken(User user) {
         if (user == null || user.getId() == null || user.getEmail() == null || user.getRole() == null) {
@@ -36,7 +45,7 @@ public class JwtProvider {
                 .subject(user.getEmail())
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(new Date(System.currentTimeMillis() + expiration))
-                .signWith(getSignInKey(), Jwts.SIG.HS256)
+                .signWith(signInKey, Jwts.SIG.HS256)
                 .compact();
     }
 
@@ -80,21 +89,30 @@ public class JwtProvider {
 
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
-                .verifyWith(getSignInKey())
+                .verifyWith(signInKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
     }
 
-    private SecretKey getSignInKey() {
+    private static SecretKey readKey(String secret) {
         if (secret == null || secret.isBlank()) {
-            throw new IllegalStateException("JWT secret must be configured");
+            throw new IllegalStateException("JWT_SECRET is not set. Create one with: openssl rand -base64 48");
         }
+        byte[] keyBytes;
+        SecretKey key;
         try {
-            byte[] keyBytes = Decoders.BASE64.decode(secret);
-            return Keys.hmacShaKeyFor(keyBytes);
+            keyBytes = Decoders.BASE64.decode(secret.trim());
+            key = Keys.hmacShaKeyFor(keyBytes);
         } catch (RuntimeException ex) {
-            throw new IllegalStateException("JWT secret must be valid Base64 and at least 256 bits", ex);
+            // The cause is left out because its message can contain part of the secret
+            throw new IllegalStateException(
+                    "JWT_SECRET must be valid Base64 and at least 256 bits. Create one with: openssl rand -base64 48");
         }
+        if (new String(keyBytes, StandardCharsets.UTF_8).startsWith(PUBLISHED_KEY_START)) {
+            throw new IllegalStateException(
+                    "JWT_SECRET is the public example from GitHub. Create your own with: openssl rand -base64 48");
+        }
+        return key;
     }
 }

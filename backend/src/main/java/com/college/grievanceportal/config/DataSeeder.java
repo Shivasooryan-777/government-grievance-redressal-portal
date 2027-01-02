@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Startup data seeder responsible for ensuring required departments and default
@@ -23,6 +24,12 @@ import java.util.List;
 @Component
 @Slf4j
 public class DataSeeder implements CommandLineRunner {
+
+    private static final int MIN_PASSWORD_LENGTH = 12;
+
+    /** Passwords that have appeared in this public repository. */
+    private static final Set<String> PUBLISHED_PASSWORDS = Set.of(
+            "GroPassword123!", "YourSecureGroDefaultPassword123!", "your-secure-gro-default-password");
 
     private final DepartmentRepository departmentRepository;
     private final UserRepository userRepository;
@@ -41,7 +48,7 @@ public class DataSeeder implements CommandLineRunner {
             DepartmentRepository departmentRepository,
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            @Value("${app.seeder.gro-default-password:${GRO_DEFAULT_PASSWORD:GroPassword123!}}") String groDefaultPassword) {
+            @Value("${app.seeder.gro-default-password}") String groDefaultPassword) {
         this.departmentRepository = departmentRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -145,6 +152,16 @@ public class DataSeeder implements CommandLineRunner {
                 });
     }
 
+    /** Officer accounts can see citizens' complaints, so they are never created with a guessable password. */
+    private String privateOfficerPassword() {
+        if (groDefaultPassword == null || groDefaultPassword.length() < MIN_PASSWORD_LENGTH
+                || PUBLISHED_PASSWORDS.contains(groDefaultPassword)) {
+            throw new IllegalStateException("Officer accounts are missing and need a password. Set GRO_DEFAULT_PASSWORD "
+                    + "to a private one of at least " + MIN_PASSWORD_LENGTH + " characters");
+        }
+        return groDefaultPassword;
+    }
+
     /**
      * Checks if a GRO user exists by email; creates it if missing.
      *
@@ -163,7 +180,7 @@ public class DataSeeder implements CommandLineRunner {
                             User gro = User.builder()
                                     .name(seed.groName())
                                     .email(seed.groEmail())
-                                    .password(passwordEncoder.encode(groDefaultPassword))
+                                    .password(passwordEncoder.encode(privateOfficerPassword()))
                                     .phoneNumber(seed.groPhone())
                                     .role(Role.GRO)
                                     .department(department)
