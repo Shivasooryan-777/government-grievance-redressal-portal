@@ -7,7 +7,7 @@ spring:
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/grievance_db}
     username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:ssinpg}
+    password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
   
   jpa:
@@ -44,10 +44,12 @@ app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
   jwt:
-    secret: ${JWT_SECRET:VGhpc0lzQVZlcnlMb25nU2VjcmV0S2V5Rm9ySldUU2lnbmluZ1B1cnBvc2VzMTIzNDU2Nzg5MA==}
+    # No fallback on purpose: the app refuses to start without a private secret
+    secret: ${JWT_SECRET:}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   seeder:
-    gro-default-password: ${GRO_DEFAULT_PASSWORD:GroPassword123!}
+    # Needed only when officer accounts have to be created
+    gro-default-password: ${GRO_DEFAULT_PASSWORD:}
   mail:
     from: ${MAIL_FROM_ADDRESS:noreply@grievanceportal.gov}
 
@@ -71,4 +73,4 @@ management:
   health:
     mail:
       enabled: false
-
+

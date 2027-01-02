@@ -389,7 +389,7 @@ export default function CitizenRegistrationPage() {
                       <div className="relative flex items-center">
                         <div className="absolute left-3 flex items-center gap-1 pointer-events-none text-on-surface-variant font-label-sm text-label-sm pr-2 border-r border-surface-container-high">
                           <span className="material-symbols-outlined text-sm">phone</span>
-                          <span>+1</span>
+                          <span>+91</span>
                         </div>
                         <input
                           id="reg-phone"
@@ -398,12 +398,12 @@ export default function CitizenRegistrationPage() {
                           required
                           value={formData.phone}
                           onChange={handleChange}
-                          placeholder="(555) 234-5678"
+                          placeholder="98765 43210"
                           className="w-full bg-surface-container-lowest rounded-lg py-2.5 pl-16 pr-4 text-on-surface font-body-md text-body-md shadow-sm focus:outline-none focus:ring-2 focus:ring-secondary transition-all"
                         />
                       </div>
                       <span className="font-body-sm text-body-sm text-on-surface-variant">
-                        Required for emergency field officer contact and two-factor dispatch code.
+                        10-digit Indian mobile number
                       </span>
                     </div>
 

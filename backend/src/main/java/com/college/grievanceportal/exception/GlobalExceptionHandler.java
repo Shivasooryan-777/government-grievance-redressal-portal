@@ -2,15 +2,19 @@ package com.college.grievanceportal.exception;
 
 import com.college.grievanceportal.dto.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -171,14 +175,50 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles someone who has entered too many wrong passwords.
+     *
+     * @param ex the exception carrying how long to wait
+     * @return 429 Too Many Requests
+     */
+    @ExceptionHandler(TooManyAttemptsException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTooManyAttempts(TooManyAttemptsException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfter().toSeconds() + 1))
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    /**
+     * Handles the database being out of reach, for example while it is restarting.
+     *
+     * @param ex the connection exception
+     * @return 503 Service Unavailable
+     */
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class})
+    public ResponseEntity<ApiResponse<Void>> handleDatabaseUnavailable(Exception ex) {
+        log.error("Database is unavailable: ", ex);
+        return new ResponseEntity<>(
+                ApiResponse.error("The service is temporarily unavailable. Please try again in a few minutes"),
+                HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    /**
      * Catch-all handler for unexpected internal exceptions.
      * Logs the stack trace via SLF4J and returns a sanitized error envelope.
+     * Requests Spring itself refuses (unknown address, wrong method or content type) keep their own 4xx status.
      *
      * @param ex the unhandled exception
-     * @return 500 Internal Server Error
+     * @return 500 Internal Server Error, or the 4xx status of a refused request
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGlobalException(Exception ex) {
+        if (ex instanceof ErrorResponse refused && refused.getStatusCode().is4xxClientError()) {
+            log.warn("Request refused: {}", ex.getMessage());
+            String message = refused.getStatusCode().isSameCodeAs(HttpStatus.NOT_FOUND)
+                    ? "This address does not exist"
+                    : "This request is not supported";
+            return ResponseEntity.status(refused.getStatusCode()).headers(refused.getHeaders())
+                    .body(ApiResponse.error(message));
+        }
         log.error("Unhandled server exception caught in GlobalExceptionHandler: ", ex);
         return new ResponseEntity<>(ApiResponse.error("An internal server error occurred"), HttpStatus.INTERNAL_SERVER_ERROR);
     }

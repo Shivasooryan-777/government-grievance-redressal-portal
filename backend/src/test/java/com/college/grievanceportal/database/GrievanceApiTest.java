@@ -206,6 +206,45 @@ class GrievanceApiTest {
     }
 
     @Test
+    @DisplayName("Capitals and spaces in an email do not make a different account")
+    void emails_ignoreCapitals() throws Exception {
+        String email = newEmail();
+        assertEquals(email, register(" " + email.toUpperCase(Locale.ROOT) + " ").data().path("email").asText());
+        assertEquals(400, register(email).status());
+        assertEquals(200, login(email.toUpperCase(Locale.ROOT), "citizen-password").status());
+    }
+
+    @Test
+    @DisplayName("After 5 wrong passwords an account cannot be tried again for a while, but others can")
+    void passwordGuessing_isStopped() throws Exception {
+        String email = newEmail();
+        register(email);
+
+        List<Reply> guesses = atTheSameTime(8, guess -> login(email, "guess-" + guess));
+        assertEquals(5, guesses.stream().filter(reply -> reply.status() == 401).count());
+        assertEquals(3, guesses.stream().filter(reply -> reply.status() == 429).count());
+
+        Reply refused = login(email, "citizen-password");
+        assertEquals(429, refused.status());
+        assertEquals("Too many wrong passwords. Try again in 15 minutes", refused.body().path("message").asText());
+        signIn(WATER_OFFICER);
+    }
+
+    @Test
+    @DisplayName("Mistaken requests get a clear answer instead of a server error")
+    void mistakenRequests_getClearErrors() throws Exception {
+        String citizen = registerCitizen();
+
+        Reply notSignedIn = get("/api/grievances/mine", null);
+        assertEquals(401, notSignedIn.status());
+        assertEquals("Please sign in to continue", notSignedIn.body().path("message").asText());
+        assertEquals(404, get("/api/no-such-address", citizen).status());
+        assertEquals(405, send(HttpMethod.DELETE, "/api/grievances/mine", citizen, null).status());
+        assertEquals(415, mockMvc.perform(request(HttpMethod.POST, "/api/auth/login")
+                .contentType(MediaType.TEXT_PLAIN).content("hello")).andReturn().getResponse().getStatus());
+    }
+
+    @Test
     @DisplayName("Rejecting needs a reason, and closed complaints cannot be changed by officers")
     void rejection_needsReasonAndIsFinal() throws Exception {
         String citizen = registerCitizen();
@@ -553,6 +592,10 @@ class GrievanceApiTest {
     private Reply register(String email) throws Exception {
         return send(HttpMethod.POST, "/api/auth/register", null, Map.of(
                 "name", "Test Citizen", "email", email, "password", "citizen-password", "phoneNumber", "9000000000"));
+    }
+
+    private Reply login(String email, String password) throws Exception {
+        return send(HttpMethod.POST, "/api/auth/login", null, Map.of("email", email, "password", password));
     }
 
     private String registerCitizen() throws Exception {
