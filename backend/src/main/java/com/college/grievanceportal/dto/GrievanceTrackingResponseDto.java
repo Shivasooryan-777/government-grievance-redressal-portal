@@ -1,6 +1,6 @@
 package com.college.grievanceportal.dto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import com.college.grievanceportal.model.enums.Priority;
 import com.college.grievanceportal.model.enums.Status;
@@ -25,8 +25,8 @@ public class GrievanceTrackingResponseDto {
     private Status status;
     private Priority priority;
     private String departmentName;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
 
     public String getTrackingId() { return trackingId; }
     public void setTrackingId(String trackingId) { this.trackingId = trackingId; }
@@ -36,10 +36,10 @@ public class GrievanceTrackingResponseDto {
     public void setPriority(Priority priority) { this.priority = priority; }
     public String getDepartmentName() { return departmentName; }
     public void setDepartmentName(String departmentName) { this.departmentName = departmentName; }
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 
     public static Builder builder() { return new Builder(); }
 
@@ -50,8 +50,8 @@ public class GrievanceTrackingResponseDto {
         public Builder status(Status status) { value.status = status; return this; }
         public Builder priority(Priority priority) { value.priority = priority; return this; }
         public Builder departmentName(String departmentName) { value.departmentName = departmentName; return this; }
-        public Builder createdAt(LocalDateTime createdAt) { value.createdAt = createdAt; return this; }
-        public Builder updatedAt(LocalDateTime updatedAt) { value.updatedAt = updatedAt; return this; }
+        public Builder createdAt(Instant createdAt) { value.createdAt = createdAt; return this; }
+        public Builder updatedAt(Instant updatedAt) { value.updatedAt = updatedAt; return this; }
         public GrievanceTrackingResponseDto build() { return value; }
     }
 }

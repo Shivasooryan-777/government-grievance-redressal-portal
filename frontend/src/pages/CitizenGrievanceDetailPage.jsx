@@ -67,8 +67,13 @@ export default function CitizenGrievanceDetailPage() {
           matched = list.find((g) => g.id === initialGrievance.id || g.trackingId === initialGrievance.trackingId);
         }
         // Fallback to first grievance in list if direct URL access without params
-        if (!matched) {
+        if (!matched && !targetGrievanceId && !targetTrackingId && !initialGrievance) {
           matched = list[0];
+        }
+        if (!matched) {
+          setErrorMessage('This complaint was not found in your account.');
+          setScreenState('error');
+          return;
         }
 
         setDossier(matched);

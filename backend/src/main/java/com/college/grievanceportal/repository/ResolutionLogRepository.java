@@ -11,5 +11,5 @@ import java.util.List;
  */
 @Repository
 public interface ResolutionLogRepository extends JpaRepository<ResolutionLog, Long> {
-    List<ResolutionLog> findByGrievanceId(Long grievanceId);
+    List<ResolutionLog> findByGrievanceIdOrderByLoggedAtAscIdAsc(Long grievanceId);
 }

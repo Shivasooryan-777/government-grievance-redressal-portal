@@ -5,7 +5,7 @@ spring:
     username: ${TEST_DB_USERNAME:}
     password: ${TEST_DB_PASSWORD:}
     hikari:
-      maximum-pool-size: 3
+      maximum-pool-size: 5
   jpa:
     hibernate:
       # Start-up fails if an entity and the migration scripts disagree

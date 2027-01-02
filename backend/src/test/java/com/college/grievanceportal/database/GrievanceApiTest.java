@@ -1,22 +1,40 @@
 package com.college.grievanceportal.database;
 
+import com.college.grievanceportal.model.entity.Grievance;
+import com.college.grievanceportal.model.enums.Status;
+import com.college.grievanceportal.repository.GrievanceRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
@@ -29,6 +47,7 @@ class GrievanceApiTest {
 
     private static final String WATER_OFFICER = "water.gro@grievanceportal.local";
     private static final String ROADS_OFFICER = "roads.gro@grievanceportal.local";
+    private static final String GENERAL_OFFICER = "admin.gro@grievanceportal.local";
     private static final String OFFICER_PASSWORD = "test-officer-password";
 
     @Autowired
@@ -36,6 +55,15 @@ class GrievanceApiTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionTemplate transactions;
+
+    @Autowired
+    private GrievanceRepository grievanceRepository;
 
     private record Reply(int status, JsonNode body) {
         JsonNode data() {
@@ -171,6 +199,242 @@ class GrievanceApiTest {
                 Map.of("email", email, "password", "wrong-password")).status());
     }
 
+    @Test
+    @DisplayName("Rejecting needs a reason, and closed complaints cannot be changed by officers")
+    void rejection_needsReasonAndIsFinal() throws Exception {
+        String citizen = registerCitizen();
+        String officer = signIn(WATER_OFFICER);
+        long id = fileComplaint(citizen, "water").path("id").asLong();
+
+        assertEquals(400, send(HttpMethod.PATCH, "/api/gro/grievances/" + id + "/status", officer,
+                Map.of("status", "REJECTED", "remarks", "   ")).status());
+        assertEquals(200, updateStatus(id, "REJECTED", officer).status());
+        for (String status : new String[]{"PENDING", "IN_PROGRESS", "RESOLVED", "REJECTED"}) {
+            assertEquals(400, updateStatus(id, status, officer).status(), "REJECTED to " + status);
+        }
+        assertEquals(400, reopen(id, 1, citizen).status());
+        assertEquals(400, transfer(id, "ROADS", officer).status());
+    }
+
+    @Test
+    @DisplayName("Each resolution can be rated and reopened, twice at most, with everything in the history")
+    void reopening_isLimitedToTwoTimes() throws Exception {
+        String citizen = registerCitizen();
+        String officer = signIn(WATER_OFFICER);
+        long id = fileComplaint(citizen, "water").path("id").asLong();
+
+        updateStatus(id, "RESOLVED", officer);
+        assertEquals(400, send(HttpMethod.POST, "/api/grievances/" + id + "/reopen", citizen,
+                Map.of("reason", "Not fixed")).status(), "a rating is needed first");
+        Reply first = reopen(id, 1, citizen);
+        assertEquals(200, first.status());
+        assertTrue(first.data().path("isAppealed").asBoolean());
+        assertEquals("HIGH", first.data().path("priority").asText());
+
+        JsonNode resolvedAgain = updateStatus(id, "RESOLVED", officer).data();
+        assertTrue(resolvedAgain.path("feedback").isNull(), "the second resolution can be rated");
+        assertTrue(resolvedAgain.path("canReopen").asBoolean());
+        assertEquals(200, rate(id, 2, citizen).status());
+        assertEquals(200, send(HttpMethod.POST, "/api/grievances/" + id + "/reopen", citizen,
+                Map.of("reason", "Still not fixed")).status(), "already rated, so no rating is needed");
+
+        JsonNode resolvedThird = updateStatus(id, "RESOLVED", officer).data();
+        assertFalse(resolvedThird.path("canReopen").asBoolean());
+        assertEquals(400, reopen(id, 1, citizen).status());
+        assertEquals(200, rate(id, 3, citizen).status());
+
+        List<String> events = new ArrayList<>();
+        resolvedThird.path("history").forEach(step -> events.add(step.path("event").asText() + " " + step.path("by").asText()));
+        assertEquals(List.of("FILED CITIZEN", "STATUS_CHANGED OFFICER", "REOPENED CITIZEN", "STATUS_CHANGED OFFICER",
+                "REOPENED CITIZEN", "STATUS_CHANGED OFFICER"), events);
+        assertEquals(3, resolvedThird.path("resolutionLogs").size(), "officer entries only");
+    }
+
+    @Test
+    @DisplayName("A complaint cannot be reopened after 15 days, or by someone else")
+    void reopening_hasTimeLimitAndOwner() throws Exception {
+        String citizen = registerCitizen();
+        long id = fileComplaint(citizen, "water").path("id").asLong();
+        updateStatus(id, "RESOLVED", signIn(WATER_OFFICER));
+
+        assertEquals(403, reopen(id, 1, registerCitizen()).status());
+        jdbc.update("update grievances set resolved_at = ? where id = ?", daysAgo(16), id);
+        assertEquals(400, reopen(id, 1, citizen).status());
+        jdbc.update("update grievances set resolved_at = ? where id = ?", daysAgo(14), id);
+        assertEquals(200, reopen(id, 1, citizen).status());
+    }
+
+    @Test
+    @DisplayName("General Administration complaints are seen only by its officer, who can forward them")
+    void generalAdministration_forwardsComplaints() throws Exception {
+        String generalOfficer = signIn(GENERAL_OFFICER);
+        String waterOfficer = signIn(WATER_OFFICER);
+        JsonNode filed = fileComplaint(registerCitizen(), "general");
+        long id = filed.path("id").asLong();
+        String trackingId = filed.path("trackingId").asText();
+
+        assertTrue(contains(get("/api/gro/queue", generalOfficer).data(), trackingId));
+        assertFalse(contains(get("/api/gro/queue", waterOfficer).data(), trackingId));
+        assertEquals(403, updateStatus(id, "IN_PROGRESS", waterOfficer).status());
+        assertEquals(403, transfer(id, "WATER", waterOfficer).status());
+
+        Reply moved = transfer(id, "WATER", generalOfficer);
+        assertEquals(200, moved.status());
+        assertEquals("Water Supply & Sanitation", moved.data().path("departmentName").asText());
+        assertEquals(filed.path("dueAt").asText(), moved.data().path("dueAt").asText(), "a transfer keeps the due date");
+        assertFalse(contains(get("/api/gro/queue", generalOfficer).data(), trackingId));
+        assertTrue(contains(get("/api/gro/queue", waterOfficer).data(), trackingId));
+        assertEquals(400, transfer(id, "WATER", waterOfficer).status(), "already in that department");
+        assertEquals(200, updateStatus(id, "IN_PROGRESS", waterOfficer).status());
+    }
+
+    @Test
+    @DisplayName("Overdue complaints come first, and officers can raise but not lower priority")
+    void queue_showsUrgentComplaintsFirst() throws Exception {
+        String citizen = registerCitizen();
+        String officer = signIn(ROADS_OFFICER);
+        JsonNode recent = fileComplaint(citizen, "roads", "Recent");
+        JsonNode raised = fileComplaint(citizen, "roads", "Raised");
+        JsonNode overdue = fileComplaint(citizen, "roads", "Overdue");
+        jdbc.update("update grievances set due_at = ? where id = ?", daysAgo(1), overdue.path("id").asLong());
+
+        String priorityPath = "/api/gro/grievances/" + raised.path("id").asLong() + "/priority";
+        assertEquals(200, send(HttpMethod.PATCH, priorityPath, officer, Map.of("priority", "HIGH")).status());
+        assertEquals(400, send(HttpMethod.PATCH, priorityPath, officer, Map.of("priority", "LOW")).status());
+        assertEquals(403, send(HttpMethod.PATCH, priorityPath, citizen, Map.of("priority", "HIGH")).status());
+
+        List<String> mine = new ArrayList<>();
+        for (JsonNode complaint : get("/api/gro/queue", officer).data()) {
+            for (JsonNode filed : List.of(recent, raised, overdue)) {
+                if (filed.path("id").asLong() == complaint.path("id").asLong()) {
+                    mine.add(complaint.path("subject").asText());
+                }
+            }
+        }
+        assertEquals(List.of("Overdue", "Raised", "Recent"), mine);
+    }
+
+    @Test
+    @DisplayName("Sending the same complaint several times at once files it only once")
+    void doubleSubmit_filesOneComplaint() throws Exception {
+        String citizen = registerCitizen();
+
+        List<Reply> replies = atTheSameTime(4, attempt -> send(HttpMethod.POST, "/api/grievances", citizen, Map.of(
+                "subject", "Clicked twice", "description", "The button was clicked more than once.", "category", "water")));
+
+        assertEquals(1, replies.stream().map(reply -> reply.data().path("trackingId").asText()).distinct().count());
+        assertEquals(1, get("/api/grievances/mine", citizen).data().size());
+        fileComplaint(citizen, "water", "A different complaint");
+        assertEquals(2, get("/api/grievances/mine", citizen).data().size());
+    }
+
+    @Test
+    @DisplayName("When two decisions arrive together, only one is saved")
+    void simultaneousDecisions_keepOnlyOne() throws Exception {
+        String citizen = registerCitizen();
+        String officer = signIn(WATER_OFFICER);
+        long id = fileComplaint(citizen, "water").path("id").asLong();
+
+        List<Reply> replies = atTheSameTime(2,
+                attempt -> updateStatus(id, attempt == 0 ? "RESOLVED" : "REJECTED", officer));
+
+        assertEquals(1, replies.stream().filter(reply -> reply.status() == 200).count());
+        assertTrue(replies.stream().allMatch(reply -> List.of(200, 400, 409).contains(reply.status())));
+        assertEquals(1, get("/api/grievances/mine", citizen).data().get(0).path("resolutionLogs").size());
+    }
+
+    @Test
+    @DisplayName("A change based on outdated information is refused instead of overwriting the newer one")
+    void outdatedChange_isRefused() throws Exception {
+        String citizen = registerCitizen();
+        String officer = signIn(WATER_OFFICER);
+        long id = fileComplaint(citizen, "water").path("id").asLong();
+
+        assertThrows(OptimisticLockingFailureException.class, () -> transactions.executeWithoutResult(transaction -> {
+            Grievance outdated = grievanceRepository.findById(id).orElseThrow();
+            resolveFromAnotherThread(id, officer);
+            outdated.setStatus(Status.REJECTED);
+            grievanceRepository.saveAndFlush(outdated);
+        }));
+
+        assertEquals("RESOLVED", get("/api/grievances/mine", citizen).data().get(0).path("status").asText());
+    }
+
+    @Test
+    @DisplayName("A tracking ID works in lower case, and an unknown category is refused")
+    void forgivingTrackingIdAndStrictCategory() throws Exception {
+        String citizen = registerCitizen();
+        String trackingId = fileComplaint(citizen, "water").path("trackingId").asText();
+
+        assertEquals(200, get("/api/grievances/track/" + trackingId.toLowerCase(Locale.ROOT), null).status());
+        assertEquals(400, send(HttpMethod.POST, "/api/grievances", citizen, Map.of("subject", "Unknown",
+                "description", "This category does not exist.", "category", "spaceships")).status());
+        assertEquals(400, send(HttpMethod.POST, "/api/grievances", citizen, Map.of("subject", "Spaces",
+                "description", "short" + " ".repeat(30), "category", "water")).status());
+    }
+
+    @Test
+    @DisplayName("The running version can be checked without signing in")
+    void runningVersion_isPublic() throws Exception {
+        assertTrue(get("/actuator/info", null).body().path("app").has("commit"));
+    }
+
+    private interface Attempt {
+        Reply run(int number) throws Exception;
+    }
+
+    /** Runs the same step from several threads that all start together. */
+    private List<Reply> atTheSameTime(int count, Attempt attempt) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(count);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Reply>> futures = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                int number = i;
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return attempt.run(number);
+                }));
+            }
+            start.countDown();
+            List<Reply> replies = new ArrayList<>();
+            for (Future<Reply> future : futures) {
+                replies.add(future.get(30, TimeUnit.SECONDS));
+            }
+            return replies;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private void resolveFromAnotherThread(long id, String officer) {
+        try {
+            assertEquals(200, atTheSameTime(1, attempt -> updateStatus(id, "RESOLVED", officer)).get(0).status());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private Timestamp daysAgo(int days) {
+        return Timestamp.from(Instant.now().minus(Duration.ofDays(days)));
+    }
+
+    private Reply reopen(long id, int rating, String token) throws Exception {
+        return send(HttpMethod.POST, "/api/grievances/" + id + "/reopen", token,
+                Map.of("reason", "The problem came back", "rating", rating));
+    }
+
+    private Reply transfer(long id, String departmentCode, String token) throws Exception {
+        long departmentId = 0;
+        for (JsonNode department : get("/api/departments", token).data()) {
+            if (departmentCode.equals(department.path("code").asText())) {
+                departmentId = department.path("id").asLong();
+            }
+        }
+        return send(HttpMethod.POST, "/api/gro/grievances/" + id + "/transfer", token,
+                Map.of("departmentId", departmentId, "reason", "This belongs to another department"));
+    }
+
     private String newEmail() {
         return "citizen-" + UUID.randomUUID() + "@example.com";
     }
@@ -194,8 +458,12 @@ class GrievanceApiTest {
     }
 
     private JsonNode fileComplaint(String token, String category) throws Exception {
+        return fileComplaint(token, category, "No water since Monday");
+    }
+
+    private JsonNode fileComplaint(String token, String category, String subject) throws Exception {
         Reply reply = send(HttpMethod.POST, "/api/grievances", token, Map.of(
-                "subject", "No water since Monday",
+                "subject", subject,
                 "description", "There has been no water supply on our street since Monday morning.",
                 "category", category));
         assertEquals(201, reply.status());

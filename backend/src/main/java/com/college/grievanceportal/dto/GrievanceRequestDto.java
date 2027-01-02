@@ -17,9 +17,9 @@ public class GrievanceRequestDto {
     private String category;
 
     public String getSubject() { return subject; }
-    public void setSubject(String subject) { this.subject = subject; }
+    public void setSubject(String subject) { this.subject = subject == null ? null : subject.trim(); }
     public String getDescription() { return description; }
-    public void setDescription(String description) { this.description = description; }
+    public void setDescription(String description) { this.description = description == null ? null : description.trim(); }
     public String getCategory() { return category; }
     public void setCategory(String category) { this.category = category; }
 }

@@ -2,6 +2,8 @@ package com.college.grievanceportal.exception;
 
 import com.college.grievanceportal.dto.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -139,6 +141,33 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleResourceNotFound(ResourceNotFoundException ex) {
         log.warn("Requested resource not found: {}", ex.getMessage());
         return new ResponseEntity<>(ApiResponse.error(ex.getMessage()), HttpStatus.NOT_FOUND);
+    }
+
+    /**
+     * Handles two people changing the same record at the same moment.
+     *
+     * @param ex the optimistic locking exception
+     * @return 409 Conflict
+     */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiResponse<Void>> handleSimultaneousUpdate(OptimisticLockingFailureException ex) {
+        log.warn("Simultaneous update rejected: {}", ex.getMessage());
+        return new ResponseEntity<>(
+                ApiResponse.error("Someone else just updated this. Refresh the page and try again"), HttpStatus.CONFLICT);
+    }
+
+    /**
+     * Handles the same data being saved twice, for example by a double-click.
+     *
+     * @param ex the integrity violation exception
+     * @return 409 Conflict
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDuplicate(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        return new ResponseEntity<>(
+                ApiResponse.error("This could not be saved because it may already exist. Refresh the page and check"),
+                HttpStatus.CONFLICT);
     }
 
     /**

@@ -1,6 +1,6 @@
 package com.college.grievanceportal.dto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import lombok.Builder;
 import lombok.Data;
@@ -14,11 +14,11 @@ import lombok.Data;
 public class FeedbackResponseDto {
     public FeedbackResponseDto() {}
 
-    public FeedbackResponseDto(Long id, Integer rating, String comment, Boolean appealed, LocalDateTime submittedAt) {
+    public FeedbackResponseDto(Long id, Integer rating, String comment, Boolean appealed, Instant submittedAt) {
         this(id, rating, comment, appealed, null, submittedAt);
     }
 
-    public FeedbackResponseDto(Long id, Integer rating, String comment, Boolean appealed, String appealReason, LocalDateTime submittedAt) {
+    public FeedbackResponseDto(Long id, Integer rating, String comment, Boolean appealed, String appealReason, Instant submittedAt) {
         this.id = id;
         this.rating = rating;
         this.comment = comment;
@@ -32,7 +32,7 @@ public class FeedbackResponseDto {
     private String comment;
     private Boolean appealed;
     private String appealReason;
-    private LocalDateTime submittedAt;
+    private Instant submittedAt;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -44,8 +44,8 @@ public class FeedbackResponseDto {
     public void setAppealed(Boolean appealed) { this.appealed = appealed; }
     public String getAppealReason() { return appealReason; }
     public void setAppealReason(String appealReason) { this.appealReason = appealReason; }
-    public LocalDateTime getSubmittedAt() { return submittedAt; }
-    public void setSubmittedAt(LocalDateTime submittedAt) { this.submittedAt = submittedAt; }
+    public Instant getSubmittedAt() { return submittedAt; }
+    public void setSubmittedAt(Instant submittedAt) { this.submittedAt = submittedAt; }
 
     public static Builder builder() { return new Builder(); }
 
@@ -56,7 +56,7 @@ public class FeedbackResponseDto {
         public Builder comment(String comment) { value.comment = comment; return this; }
         public Builder appealed(Boolean appealed) { value.appealed = appealed; return this; }
         public Builder appealReason(String appealReason) { value.appealReason = appealReason; return this; }
-        public Builder submittedAt(LocalDateTime submittedAt) { value.submittedAt = submittedAt; return this; }
+        public Builder submittedAt(Instant submittedAt) { value.submittedAt = submittedAt; return this; }
         public FeedbackResponseDto build() { return value; }
     }
 }

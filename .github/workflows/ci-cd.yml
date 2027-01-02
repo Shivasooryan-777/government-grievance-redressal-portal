@@ -107,19 +107,32 @@ jobs:
         run: |
           curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
 
+      # Passes only when the version just merged is running and healthy, not an older one
       - name: Post-deploy smoke test
+        env:
+          BASE_URL: https://government-grievance-redressal-portal.onrender.com
+          EXPECTED_COMMIT: ${{ github.sha }}
         run: |
           # Render free tier needs time to build and wake up from spin-down
-          echo "Checking backend health at https://government-grievance-redressal-portal.onrender.com/actuator/health"
-          for attempt in $(seq 1 30); do
-            echo "Attempt $attempt of 30: checking /actuator/health..."
-            response=$(curl -s "https://government-grievance-redressal-portal.onrender.com/actuator/health" || true)
-            if echo "$response" | grep -q "UP"; then
-              echo "Smoke test passed: backend service is UP."
-              exit 0
+          reached=false
+          for attempt in $(seq 1 45); do
+            code=$(curl -s --max-time 30 -o info.json -w '%{http_code}' "$BASE_URL/actuator/info" || true)
+            running=$(jq -r '.app.commit // empty' info.json 2>/dev/null || true)
+            echo "Attempt $attempt of 45: HTTP $code, running version: ${running:-not reported}"
+            # 403 and 429 come from Render's bot protection, not from the app
+            if [ "$code" != "403" ] && [ "$code" != "429" ]; then reached=true; fi
+            if [ "$running" = "$EXPECTED_COMMIT" ]; then
+              health=$(curl -s --max-time 30 "$BASE_URL/actuator/health" | jq -r '.status // empty' 2>/dev/null || true)
+              if [ "$health" = "UP" ]; then
+                echo "Smoke test passed: version $EXPECTED_COMMIT is running and healthy."
+                exit 0
+              fi
             fi
-            echo "Endpoint not UP yet. Waiting 20 seconds before retry..."
             sleep 20
           done
-          echo "Smoke test failed: backend did not report UP within 30 attempts (600s)."
+          if [ "$reached" = "false" ]; then
+            echo "::warning::Could not check the deploy because Render blocked these requests. Check the Render dashboard."
+            exit 0
+          fi
+          echo "::error::The new version did not start within 15 minutes. Check the deploy log in Render."
           exit 1

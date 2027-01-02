@@ -51,11 +51,19 @@ app:
   mail:
     from: ${MAIL_FROM_ADDRESS:noreply@grievanceportal.gov}
 
+# Lets the deploy pipeline confirm which version is running
+info:
+  app:
+    commit: ${RENDER_GIT_COMMIT:unknown}
+
 management:
+  info:
+    env:
+      enabled: true
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,info
   endpoint:
     health:
       show-details: never

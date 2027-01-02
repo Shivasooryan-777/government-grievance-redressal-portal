@@ -2,7 +2,9 @@ package com.college.grievanceportal.controller;
 
 import com.college.grievanceportal.dto.ApiResponse;
 import com.college.grievanceportal.dto.GrievanceResponseDto;
+import com.college.grievanceportal.dto.PriorityUpdateDto;
 import com.college.grievanceportal.dto.StatusUpdateDto;
+import com.college.grievanceportal.dto.TransferRequestDto;
 import com.college.grievanceportal.model.entity.User;
 import com.college.grievanceportal.service.GrievanceService;
 import jakarta.validation.Valid;
@@ -15,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -64,6 +67,36 @@ public class GroController {
      * authentication.getName() would return the entity's toString() instead
      * of the email. We therefore read the email straight from the principal.
      */
+    @PostMapping("/grievances/{id}/transfer")
+    @PreAuthorize("hasRole('GRO')")
+    @Operation(
+            summary = "Transfer a grievance to another department",
+            description = "Moves an open grievance from the officer's own department to another one, with a reason. Restricted to GRO role."
+    )
+    public ResponseEntity<ApiResponse<GrievanceResponseDto>> transfer(
+            @PathVariable Long id,
+            @Valid @RequestBody TransferRequestDto dto,
+            Authentication authentication) {
+        GrievanceResponseDto updated = grievanceService.transfer(
+                id, dto.departmentId(), dto.reason(), extractIdentifier(authentication));
+        return ResponseEntity.ok(ApiResponse.success("Grievance transferred successfully", updated));
+    }
+
+    @PatchMapping("/grievances/{id}/priority")
+    @PreAuthorize("hasRole('GRO')")
+    @Operation(
+            summary = "Raise grievance priority",
+            description = "Raises the priority of an open grievance in the officer's own department. Priority cannot be lowered. Restricted to GRO role."
+    )
+    public ResponseEntity<ApiResponse<GrievanceResponseDto>> raisePriority(
+            @PathVariable Long id,
+            @Valid @RequestBody PriorityUpdateDto dto,
+            Authentication authentication) {
+        GrievanceResponseDto updated = grievanceService.raisePriority(
+                id, dto.priority(), extractIdentifier(authentication));
+        return ResponseEntity.ok(ApiResponse.success("Priority raised successfully", updated));
+    }
+
     private String extractIdentifier(Authentication authentication) {
         Object principal = authentication.getPrincipal();
         if (principal instanceof User user) {
