@@ -19,7 +19,7 @@
 [![Java 17](https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white)](https://www.oracle.com/java/)
 [![Spring Boot 3.2.5](https://img.shields.io/badge/Spring_Boot-3.2.5-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![React 19.2.8](https://img.shields.io/badge/React-19.2.8-61DAFB?logo=react&logoColor=black)](https://react.dev/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
 ---
 
@@ -87,7 +87,7 @@ flowchart TD
     end
 
     subgraph Data ["Data & Services Tier"]
-        Neon[("Neon Serverless<br/>PostgreSQL 15")]
+        Neon[("Neon Serverless<br/>PostgreSQL 17")]
         Brevo["Brevo SMTP Relay<br/>(Async Email Notifications)"]
     end
 
@@ -179,7 +179,8 @@ erDiagram
 | **Runtime Platform** | Java (Eclipse Temurin) | `17` | Backend execution platform |
 | **Security & Auth** | Spring Security / JJWT | `0.12.5` | Stateless JWT authentication and RBAC |
 | **Persistence / ORM** | Spring Data JPA / Hibernate | `3.2.5` | Object-relational mapping and repository abstraction |
-| **Database** | PostgreSQL | `15` | Relational database (Neon Serverless in cloud) |
+| **Database** | PostgreSQL | `17` | Relational database (Neon Serverless in cloud) |
+| **Database Migrations** | Flyway | `9.22.3` | Versioned SQL scripts that own the database schema |
 | **API Documentation** | springdoc-openapi (Swagger) | `2.5.0` | Interactive OpenAPI 3.0 UI and schema generation |
 | **Email Service** | Spring Boot Mail / Brevo | `3.2.5` | Free SMTP relay for async notification delivery |
 | **Monitoring** | Spring Boot Actuator | `3.2.5` | Health check and telemetry endpoints |
@@ -253,8 +254,9 @@ government-grievance-redressal-portal/
 │   │   │   │   ├── repository/         # Spring Data JPA repositories
 │   │   │   │   └── service/            # Core business & email notification services
 │   │   │   └── resources/
+│   │   │       ├── db/migration/       # Flyway database scripts (V1__, V2__, ...)
 │   │   │       └── application.yml     # Spring Boot configuration
-│   │   └── test/                       # JUnit 5 & Mockito unit tests
+│   │   └── test/                       # Unit tests and database-backed API tests
 │   ├── Dockerfile                      # Production Docker container definition
 │   └── pom.xml                         # Maven dependencies and build configuration
 ├── frontend/
@@ -280,7 +282,7 @@ government-grievance-redressal-portal/
 - **Java 17** (JDK)
 - **Apache Maven 3.9+**
 - **Node.js 18+** & **npm**
-- **PostgreSQL 15** running locally
+- **PostgreSQL 15 or newer** running locally
 
 ### Backend Environment Variables
 
@@ -329,15 +331,21 @@ The frontend starts at `http://localhost:5173`.
 
 ## Testing
 
-The backend includes a comprehensive unit test suite with Mockito:
-- **Test Classes**: 3 test classes located in `backend/src/test/java/com/college/grievanceportal/service/`:
+The backend has 40 tests in `backend/src/test/java/com/college/grievanceportal/`:
+
+- **Unit tests (28)** in `service/`. Repositories and mail are mocked, so they need no database.
   - `AuthServiceTest` (7 tests: registration, credential validation, JWT claims)
   - `GrievanceServiceTest` (15 tests: submission, citizen queries, GRO authorization, tracking, appeals)
   - `NotificationServiceTest` (6 tests: status alerts, appeal confirmations, SMTP failure isolation)
-- **Total Tests**: 28 unit tests.
-- **Zero Database Dependency**: All repositories and mail services are mocked; tests execute in isolated memory without touching external databases.
+- **Database tests (12)** in `database/`. They start the whole application and run in GitHub Actions against a temporary PostgreSQL. They are skipped on a local machine unless `TEST_DB_URL` points at a local database with `test` in its name.
+  - `GrievanceApiTest` (9 tests: full complaint lifecycle, sign-in, roles, ownership, public tracking privacy, validation)
+  - `SchemaMigrationTest` (3 tests: empty database, existing database, allowed values)
 
-To run tests locally and generate JaCoCo coverage reports:
+### Changing the database
+
+Flyway runs the scripts in `backend/src/main/resources/db/migration` when the backend starts. To change a table, add a new script such as `V2__add_reopen_count.sql`. Never edit a script that has already been deployed.
+
+To run the tests locally and generate JaCoCo coverage reports:
 ```bash
 cd backend
 mvn test
@@ -354,7 +362,8 @@ Automated integration and deployment is managed through GitHub Actions ([`.githu
   1. **Backend Test Gate (`backend-test`)**:
      - Runs on `ubuntu-latest` with Java 17 Temurin and Maven caching.
      - `Compile gate`: Runs `mvn -B -ntp -DskipTests compile` to verify compilation.
-     - `Unit tests`: Runs `mvn -B -ntp test` across all 28 unit tests.
+     - `Unit and database tests`: Runs `mvn -B -ntp test` across all 40 tests, using a temporary PostgreSQL 17.
+     - `Confirm no tests were skipped`: Fails the build if the database tests did not run.
   2. **Frontend Lint & Build Gate (`frontend-lint-build`)**:
      - Runs on `ubuntu-latest` with Node.js 22 and npm caching.
      - Executes `npm ci`, static code linting via `npm run lint`, and bundle build via `npm run build`.

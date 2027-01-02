@@ -16,10 +16,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Backend CI gate: compiles Java sources and executes Maven unit tests
+  # Backend CI gate: compiles Java sources, then runs unit tests and database tests on PostgreSQL
   backend-test:
     name: Backend Test
     runs-on: ubuntu-latest
+    # Throwaway PostgreSQL for the database tests; discarded when the job ends
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: grievance_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d grievance_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,9 +50,22 @@ jobs:
         working-directory: backend
         run: mvn -B -ntp -DskipTests compile
 
-      - name: Unit tests
+      - name: Unit and database tests
         working-directory: backend
+        env:
+          TEST_DB_URL: jdbc:postgresql://localhost:5432/grievance_test
+          TEST_DB_USERNAME: postgres
+          TEST_DB_PASSWORD: postgres
         run: mvn -B -ntp test
+
+      # Database tests skip themselves when TEST_DB_URL is missing; never let that pass unnoticed here
+      - name: Confirm no tests were skipped
+        working-directory: backend
+        run: |
+          if grep -lE "Skipped: [1-9]" target/surefire-reports/*.txt; then
+            echo "The test classes above were skipped. Check the TEST_DB_* settings."
+            exit 1
+          fi
 
   # Frontend CI gate: checks lint rules and verifies production build
   frontend-lint-build:

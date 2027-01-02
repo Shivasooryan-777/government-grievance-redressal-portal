@@ -1,0 +1,18 @@
+# Settings for tests annotated with @DatabaseTest. Nothing here is used by the running app.
+spring:
+  datasource:
+    url: ${TEST_DB_URL:}
+    username: ${TEST_DB_USERNAME:}
+    password: ${TEST_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 3
+  jpa:
+    hibernate:
+      # Start-up fails if an entity and the migration scripts disagree
+      ddl-auto: validate
+
+app:
+  jwt:
+    secret: dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Qtb25seS1rZXktMTIzNDU2Nzg5MA==
+  seeder:
+    gro-default-password: test-officer-password
