@@ -5,10 +5,9 @@ import com.college.grievanceportal.model.enums.Status;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
 
 /**
- * The time limits and ordering rules for complaints, kept in one place.
+ * The time limits for complaints, kept in one place.
  */
 public final class GrievanceRules {
 
@@ -45,15 +44,5 @@ public final class GrievanceRules {
 
     public static boolean isOverdue(Grievance grievance, Instant now) {
         return grievance.getStatus().isOpen() && grievance.getDueAt() != null && now.isAfter(grievance.getDueAt());
-    }
-
-    /**
-     * Officer queue order: overdue first, then highest priority, then the longest-waiting.
-     */
-    public static Comparator<Grievance> queueOrder(Instant now) {
-        return Comparator.comparing((Grievance grievance) -> !isOverdue(grievance, now))
-                .thenComparing(Grievance::getPriority, Comparator.reverseOrder())
-                .thenComparing(Grievance::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
-                .thenComparing(Grievance::getId, Comparator.nullsLast(Comparator.naturalOrder()));
     }
 }

@@ -25,6 +25,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Instant;
@@ -224,17 +226,18 @@ class GrievanceServiceTest {
     @Test
     @DisplayName("getGrievancesForCitizen() queries only grievances belonging to the specified citizen ID")
     void testGetGrievancesForCitizen_OnlyQueriesSpecifiedCitizenId() {
-        when(grievanceRepository.findByCitizenId(10L)).thenReturn(List.of(grievance));
+        when(grievanceRepository.findByCitizenIdOrderByCreatedAtDescIdDesc(10L, Pageable.unpaged()))
+                .thenReturn(new PageImpl<>(List.of(grievance)));
 
-        List<GrievanceResponseDto> results = grievanceService.getGrievancesForCitizen(10L);
+        List<GrievanceResponseDto> results = grievanceService.getGrievancesForCitizen(10L, Pageable.unpaged()).getContent();
 
         assertNotNull(results);
         assertEquals(1, results.size());
         assertEquals("GRV-ABCD1234", results.get(0).getTrackingId());
         assertEquals("Public Works Department", results.get(0).getDepartmentName());
 
-        verify(grievanceRepository, times(1)).findByCitizenId(10L);
-        verify(grievanceRepository, never()).findByCitizenId(eq(99L));
+        verify(grievanceRepository, times(1)).findByCitizenIdOrderByCreatedAtDescIdDesc(10L, Pageable.unpaged());
+        verify(grievanceRepository, never()).findByCitizenIdOrderByCreatedAtDescIdDesc(eq(99L), any());
         verify(grievanceRepository, never()).findAll();
     }
 
@@ -252,9 +255,10 @@ class GrievanceServiceTest {
                 .department(null)
                 .build();
 
-        when(grievanceRepository.findByCitizenId(10L)).thenReturn(List.of(unassignedGrievance));
+        when(grievanceRepository.findByCitizenIdOrderByCreatedAtDescIdDesc(10L, Pageable.unpaged()))
+                .thenReturn(new PageImpl<>(List.of(unassignedGrievance)));
 
-        List<GrievanceResponseDto> results = grievanceService.getGrievancesForCitizen(10L);
+        List<GrievanceResponseDto> results = grievanceService.getGrievancesForCitizen(10L, Pageable.unpaged()).getContent();
 
         assertNotNull(results);
         assertEquals(1, results.size());
@@ -439,45 +443,17 @@ class GrievanceServiceTest {
     }
 
     @Test
-    @DisplayName("getQueueForGro() returns only the officer's department, sorted by priority descending")
-    void testGetQueueForGro_SortedByPriorityDescending() {
-        Grievance mediumGrievance = Grievance.builder()
-                .id(101L)
-                .trackingId("GRV-MED1111")
-                .status(Status.IN_PROGRESS)
-                .priority(Priority.MEDIUM)
-                .citizen(citizen)
-                .department(department)
-                .build();
-
-        Grievance highGrievance = Grievance.builder()
-                .id(102L)
-                .trackingId("GRV-HIGH222")
-                .status(Status.PENDING)
-                .priority(Priority.HIGH)
-                .citizen(citizen)
-                .department(department)
-                .build();
-
-        Grievance lowGrievance = Grievance.builder()
-                .id(103L)
-                .trackingId("GRV-LOW3333")
-                .status(Status.PENDING)
-                .priority(Priority.LOW)
-                .citizen(citizen)
-                .department(department)
-                .build();
-
+    @DisplayName("getQueueForGro() asks only for open complaints of the officer's own department")
+    void testGetQueueForGro_OnlyOpenComplaintsOfOwnDepartment() {
         when(userRepository.findByEmail("gro.pwd@grievanceportal.gov")).thenReturn(Optional.of(gro));
-        when(grievanceRepository.findByDepartmentIdAndStatusIn(
-                eq(1L), eq(List.of(Status.PENDING, Status.IN_PROGRESS))))
-                .thenReturn(List.of(mediumGrievance, lowGrievance, highGrievance));
+        when(grievanceRepository.findQueue(
+                eq(1L), eq(List.of(Status.PENDING, Status.IN_PROGRESS)), any(Instant.class), eq(Pageable.unpaged())))
+                .thenReturn(new PageImpl<>(List.of(grievance)));
 
-        List<GrievanceResponseDto> queue = grievanceService.getQueueForGro("gro.pwd@grievanceportal.gov");
+        List<GrievanceResponseDto> queue =
+                grievanceService.getQueueForGro("gro.pwd@grievanceportal.gov", Pageable.unpaged()).getContent();
 
-        assertEquals(3, queue.size());
-        assertEquals(Priority.HIGH, queue.get(0).getPriority());
-        assertEquals(Priority.MEDIUM, queue.get(1).getPriority());
-        assertEquals(Priority.LOW, queue.get(2).getPriority());
+        assertEquals(1, queue.size());
+        assertEquals("GRV-ABCD1234", queue.get(0).getTrackingId());
     }
 }

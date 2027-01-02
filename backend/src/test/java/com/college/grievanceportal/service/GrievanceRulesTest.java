@@ -1,7 +1,6 @@
 package com.college.grievanceportal.service;
 
 import com.college.grievanceportal.model.entity.Grievance;
-import com.college.grievanceportal.model.enums.Priority;
 import com.college.grievanceportal.model.enums.Status;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,8 +9,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -58,37 +55,21 @@ class GrievanceRulesTest {
     @Test
     @DisplayName("Only open complaints past their due date are overdue")
     void overdue() {
-        Grievance grievance = open("A", Priority.MEDIUM, 16);
+        Grievance grievance = open(16);
         assertTrue(GrievanceRules.isOverdue(grievance, NOW));
-        assertFalse(GrievanceRules.isOverdue(open("B", Priority.MEDIUM, 15), NOW));
+        assertFalse(GrievanceRules.isOverdue(open(15), NOW));
 
         grievance.setStatus(Status.RESOLVED);
         assertFalse(GrievanceRules.isOverdue(grievance, NOW));
-    }
-
-    @Test
-    @DisplayName("The queue shows overdue first, then high priority, then the longest-waiting")
-    void queueOrder() {
-        List<String> order = Stream.of(
-                        open("new-medium", Priority.MEDIUM, 1),
-                        open("old-medium", Priority.MEDIUM, 9),
-                        open("new-high", Priority.HIGH, 1),
-                        open("overdue-medium", Priority.MEDIUM, 20),
-                        open("overdue-high", Priority.HIGH, 16))
-                .sorted(GrievanceRules.queueOrder(NOW))
-                .map(Grievance::getTrackingId)
-                .toList();
-
-        assertEquals(List.of("overdue-high", "overdue-medium", "new-high", "old-medium", "new-medium"), order);
     }
 
     private Grievance resolvedAt(Instant resolvedAt, int reopenCount) {
         return Grievance.builder().status(Status.RESOLVED).resolvedAt(resolvedAt).reopenCount(reopenCount).build();
     }
 
-    private Grievance open(String trackingId, Priority priority, int ageInDays) {
+    private Grievance open(int ageInDays) {
         Instant createdAt = NOW.minus(Duration.ofDays(ageInDays));
-        return Grievance.builder().trackingId(trackingId).status(Status.PENDING).priority(priority)
+        return Grievance.builder().status(Status.PENDING)
                 .createdAt(createdAt).dueAt(createdAt.plus(GrievanceRules.RESOLUTION_TARGET)).build();
     }
 }

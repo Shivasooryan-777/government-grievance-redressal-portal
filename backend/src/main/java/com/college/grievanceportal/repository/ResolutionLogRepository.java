@@ -1,6 +1,7 @@
 package com.college.grievanceportal.repository;
 
 import com.college.grievanceportal.model.entity.ResolutionLog;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -11,5 +12,7 @@ import java.util.List;
  */
 @Repository
 public interface ResolutionLogRepository extends JpaRepository<ResolutionLog, Long> {
-    List<ResolutionLog> findByGrievanceIdOrderByLoggedAtAscIdAsc(Long grievanceId);
+    /** The history of several complaints at once, together with the officers in it. */
+    @EntityGraph(attributePaths = "gro")
+    List<ResolutionLog> findByGrievanceIdInOrderByLoggedAtAscIdAsc(List<Long> grievanceIds);
 }
